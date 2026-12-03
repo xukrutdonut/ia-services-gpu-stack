@@ -17,6 +17,14 @@ search:
 engines:
   - name: bing
     disabled: false
+  - name: crossref
+    disabled: false
+    categories: [general, science]
+  - name: openalex
+    disabled: false
+    categories: [general, science]
+  - name: google_scholar
+    disabled: true
   - name: duckduckgo
     disabled: true
   - name: google_cse
