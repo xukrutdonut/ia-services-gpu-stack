@@ -14,3 +14,24 @@ search:
   formats:
     - html
     - json
+engines:
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: true
+  - name: google_cse
+    disabled: true
+  - name: google
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: startpage
+    disabled: true
+  - name: qwant
+    disabled: true
+  - name: mojeek
+    disabled: true
+  - name: wikipedia
+    disabled: true
+  - name: wikidata
+    disabled: true
