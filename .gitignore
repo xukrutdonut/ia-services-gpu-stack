@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 ia-gpu-intel-openvino/npu-drivers/
 lm-chat/data/
+npu-drivers/
