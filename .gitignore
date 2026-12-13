@@ -5,3 +5,4 @@
 hermes-webui/workspace/
 __pycache__/
 *.pyc
+ia-gpu-intel-openvino/npu-drivers/
