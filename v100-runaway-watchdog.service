@@ -1,0 +1,15 @@
+[Unit]
+Description=V100 runaway inference watchdog: restart ninfer if GPU burns with no :8090 client
+After=ninfer-serve.service
+Wants=ninfer-serve.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/arkantu/produccion/ia-services-stack/v100-runaway-watchdog.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

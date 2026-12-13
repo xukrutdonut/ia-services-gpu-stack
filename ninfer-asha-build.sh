@@ -1,0 +1,1 @@
+/home/arkantu/produccion/ia-services-stack/ninfer/ninfer-asha-build.sh
