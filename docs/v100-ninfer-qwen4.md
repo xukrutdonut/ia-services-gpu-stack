@@ -28,9 +28,12 @@ Directorio `~/modelos-local/ninfer/qwen4-q4km-v3/`:
 | `Qwen4-35B-A3B-UD-Q4_K_M-ninfer-v3.ninfer.conversion.json` | — | — |
 | `SHA256SUMS` | — | — |
 
-Binario: `~/modelos-local/ninfer/bin/ninfer-all-2026-12-04/` (build `2026-12-04.2+e626020`,
-CUDA 12.9, sm_70-89, layout shared-runtime-v1). **El binario del fork asha 0.23.0 NO arranca en
-el host** (`libavformat.so.60`); este sí, sin librerías faltantes.
+Binario: `~/modelos-local/ninfer/bin/ninfer-all-2026-12-13/` (build `2026-12-13.5+beb43bf`,
+CUDA 12.9, sm_60-89, layout shared-runtime-v1). Release del 13-dic 17:58 UTC; el paquete es
+`ninfer-linux-x64-cuda12.9-sm60-61-70-75-80-86-89` (sha256 del tar `384248b1…`).
+Sustituye a `ninfer-all-2026-12-04` (se conserva para revertir).
+**El binario del fork asha 0.23.0 NO arranca en el host** (`libavformat.so.60`); este sí, sin
+librerías faltantes.
 
 ## Flags y por qué
 
@@ -50,9 +53,11 @@ la tabla solo trabaja en `--spec none`.
 
 ## Rendimiento medido (13-dic, esta V100 PCIe a 120 W)
 
-- Prefill: 1.698-1.734 tok/s a 5k · 2.261-2.350 a 21k · 2.313-2.345 a 84k
+- Prefill (`--spec none`): 1.698-1.734 tok/s a 5k · 2.261-2.350 a 21k · 2.313-2.345 a 84k
   (RustingStrata: 1.535 / 1.552 / 936).
-- Decode con MTP 3: 84,7 prosa corta · 93,0 prosa · 116,7 código · 131,0 código largo.
+- **MTP cuesta ~10 % de prefill**: con `--spec mtp 3` a 84k son 2.02-2.07k frente a 2.32k sin spec.
+- Decode con MTP 3 (build 2026-12-13.5): 94,7 / 111,8 / 120,3 / 136,4 tok/s (prosa1, prosa2,
+  código1, código2). El 2026-12-04.2 daba 84,7 / 93,0 / 116,7 / 131,0 con los mismos flags.
 - 75-77 °C, 63-66 W en prefill; 29.9 GiB de VRAM.
 
 Bench completo: `~/workspace/proyectos/v100-benchmarks/rustingstrata/qwen4-ninfer-vs-rs-prefill.md`
@@ -74,6 +79,18 @@ systemctl --user disable --now ninfer-qwen4
 docker start rs-serve          # CMD con --mtp 2 --spec-type suffix + antiloop
 # y devolver el alias qwen4 a provider rustingstrata / :8080 / Qwen4-35B-A3B-Q4_K_M
 ```
+
+## Versiones del motor
+
+| Release | Uso |
+|---|---|
+| `2026-12-13.5` (beb43bf) | **en producción** |
+| `2026-12-04.2` (e626020) | conservado para revertir (mismo `--spec mtp 3`) |
+
+A/B verificado el 13-dic: prefill empata (1.497/2.075/2.068 vs 1.591/2.053/2.022) y decode sube
+en las cuatro tareas. Repos con versiones: `iamwavecut/ninfer-all` (el que usamos),
+`ashalliants/ninfer-3090` (v0.25.0) y los forks de V100 (`JimmyMax`, `geoffwatts`), parados en
+noviembre.
 
 ## Límites conocidos
 
