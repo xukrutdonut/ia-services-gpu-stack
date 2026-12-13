@@ -1,46 +1,40 @@
 #!/bin/sh
 # ovms-mgr.sh: carga/descarga de modelos OpenVINO (OVMS :8006, iGPU Arc) desde Hermes.
 #
-# OVMS sirve VARIOS modelos a la vez por config (a diferencia de ninfer, 1 slot).
-# Reglas de la casa (ver ovms-model): los embeddings SIEMPRE estan activos; los
-# LLM grandes se descargan antes de cargar otro porque dos grandes a la vez agotan
-# el GTT compartido -> CL_OUT_OF_RESOURCES -> wedge del driver xe (freeze).
-# Id de modelo CON MAYUSCULAS y exacto (OVMS devuelve 404 si no cuadra): el wrapper
-# resuelve aliases/prefix a un id exacto presente en disco.
+# OVMS sirve VARIOS modelos a la vez por config (mediapipe multi-servable,
+# --config_path /models/servables.json). El arbol servido es
+# /mnt/data/modelos/openvino/ir (montado como /models); el master historico
+# quedo en ~/produccion/openvino-models/.openvino-ir y el gestor solo opera
+# contra el arbol servido.
 #
-# Este gestor delimita contra los directorios reales en /models: si un id solo esta
-# en config.all-models.json (master) pero no hay dir en disco, load lo rechaza a
-# proposito (OVMS pondria el modelo en END y el reload fallaria).
+# Regla de la casa: dos LLM GRANDES (Qwen3-30B + LFM2-24B) agotan el GTT y wedgean
+# el driver xe; el 350M es minusculo y no cuenta. load/only descarga los LLM que
+# no se van a servir (escribir config sin el => OVMS lo deja END).
 #
 # Uso:
-#   ovms-mgr.sh list        # modelos en disco + cual esta servido
+#   ovms-mgr.sh list        # modelos en disco del arbol servido
 #   ovms-mgr.sh status      # /v1/models (ids servidos) + estados /v1/config
-#   ovms-mgr.sh load <modelo|alias>   # embeddings + solo ese LLM (delega en ovms-model only)
-#   ovms-mgr.sh on          # Qwen3 + LFM2 (AVISO: riesgo de GPU HANG si ambos estan en disco)
-#   ovms-mgr.sh off         # vuelve al default: Qwen3 + embeddings (el "unload" de OVMS)
+#   ovms-mgr.sh load <modelo|alias>   # solo ese LLM (delega en ovms-model only)
+#   ovms-mgr.sh on          # Qwen3B-4B + LFM2.5-350M (ambos residentes)
+#   ovms-mgr.sh off         # default: Qwen3B-4B + embeddings? -> solo Qwen3B-4B
 #   ovms-mgr.sh reload      # reaplica el config actual
 set -u
 
-IR=/home/arkantu/modelos/.openvino-ir
-MASTER=$IR/config.all-models.json
+IR=/mnt/data/modelos/openvino/ir
 OVM=~/.local/bin/ovms-model
-EMBS='nomic|embed'      # prompts: los embeddings nuncan se descargan
 
-# Los LLM grandes listados en el master (para mostrarlos aun sin dir).
-master_llms() {
-  [ -f "$MASTER" ] || return 0
-  python3 -c "import json,sys;c=json.load(open('$MASTER'))['model_config_list'];
-import re
-print('\n'.join(x['config']['name'] for x in c if not re.search('embed|nomic',x['config']['name'],re.I)))"
+# ids de LLM en disco (dirs con modelo OpenVINO), excluyendo doc/configs.
+on_disk() {
+  for d in "$IR"/*/; do
+    [ -f "$d/openvino_model.xml" ] || [ -f "$d/openvino_model.bin" ] || continue
+    basename "$d"
+  done
 }
 
 # Resuelve alias/prefix de usuario a un id EXACTO entre los dirs de LLM en disco.
-# Devuelve vacio si no hay coincidencia unica. Embeds excluidos (siempre on).
 resolve() {
   local want="$1" hits
-  hits=$(for d in "$IR"/*/; do
-    b=$(basename "$d")
-    case "$b" in nomic*|qwen3-embed*) continue;; esac
+  hits=$(on_disk | while read -r b; do
     case "$b" in
       "$want"|"$want"*|*"$want"*) echo "$b";;
     esac
@@ -54,31 +48,16 @@ resolve() {
 
 loadable_list() {
   local cur; cur="$({ "$OVM" status 2>/dev/null || true; } | sed 's/^ *//')"
-  echo "Modelos OpenVINO (iGPU Arc, :8006):"
-  echo "  [LLM]  — solo uno grande a la vez (los embeddings van siempre activos):"
-  local n=0
+  echo "Modelos OpenVINO (iGPU Arc, :8006, arbol servido $IR):"
+  local n=0 mark b
   for d in "$IR"/*/; do
-    [ -d "$d" ] || continue
-    local b; b="$(basename "$d")"
-    case "$b" in
-      nomic*|qwen3-embed*) continue;;
-    esac
-    local mark="  "; echo "$cur" | grep -qF "$b" && mark="=>"
+    [ -f "$d/openvino_model.xml" ] || [ -f "$d/openvino_model.bin" ] || continue
+    b="$(basename "$d")"
+    mark="  "; echo "$cur" | grep -qF "$b" && mark="=>"
     printf '  %s   %s\n' "$mark" "$b"
     n=$((n+1))
   done
   [ "$n" -eq 0 ] && echo "  (ningun LLM en disco)"
-  echo
-  echo "  [NO en disco — en master, pero load los rechazara]:"
-  for m in $(master_llms); do
-    [ -d "$IR/$m" ] && continue
-    echo "    - $m"
-  done
-  echo
-  echo "  [Embeddings (siempre activos)]:"
-  for d in "$IR"/*/; do
-    case "$(basename "$d")" in nomic*|qwen3-embed*) echo "    * $(basename "$d")";; esac
-  done
 }
 
 do_status() {
@@ -95,10 +74,14 @@ for name,v in json.load(sys.stdin).items():
     print(f"    {name:42} {st}")'
 }
 
-# Un solo LLM en disco actualmente => on no tiene sentido salvo que exista LFM2.
+# Los dos LLM que conviven sin riesgo GTT (Qwen3-4B + 350M son pequenos).
+READY_PAIR="Qwen3B-4B-int4-ov LFM2.5-350M-int8-ov"
 ready_for_on() {
-  local have; have=$(master_llms | grep -ciF 'LFM2-24B')
-  [ "$have" -eq 1 ] && [ -d "$IR/LFM2-24B-A2B-int4-ov" ]
+  local both=1 m
+  for m in $READY_PAIR; do
+    [ -d "$IR/$m" ] || both=0
+  done
+  [ "$both" -eq 1 ]
 }
 
 case "${1:-}" in
@@ -108,30 +91,29 @@ case "${1:-}" in
     [ $# -lt 2 ] && { echo "Uso: ovms-mgr.sh load <modelo|alias>"; exit 1; }
     id=$(resolve "$2")
     case "$id" in
-      AMBIGUO:*) echo "ERROR: el prefijo es ambiguo: $id"; echo "  Usa el id completo: `master_llms`"; exit 1;;
-      "") echo "ERROR: no hay un LLM '${2}' en disco (${IR}). Lista:"
+      AMBIGUO:*) echo "ERROR: el prefijo es ambiguo: $id"; echo "  Usa el id completo: `on_disk`"; exit 1;;
+      "") echo "ERROR: no hay un LLM '${2}' en disco ($IR). Lista:"
           (cd "$IR" && ls -d */)
-          echo "Si el modelo esta solo en el master pero sin dir, no se puede cargar aun."; exit 1;;
+          exit 1;;
     esac
-    echo "OpenVINO: cargando $id (embeddings + solo este LLM)..."
+    echo "OpenVINO: cargando $id (solo este LLM)..."
     "$OVM" only "$id"
     ;;
   on)
     if ! ready_for_on; then
-      echo "ERROR: 'on' necesita LFM2-24B-A2B-int4-ov (no esta en disco ahora mismo)."
-      echo "  Con solo Qwen3 en disco, el equivalente es: ovms-mgr.sh load Qwen3"
+      echo "ERROR: 'on' necesita Qwen3B-4B-int4-ov + LFM2.5-350M-int8-ov en disco."
+      echo "  Alternativa: ovms-mgr.sh load <modelo>"
       exit 1
     fi
-    echo "OpenVINO: Qwen3 + LFM2 (AVISO: riesgo de GPU HANG por GTT compartido)."
+    echo "OpenVINO: Qwen3B-4B + LFM2.5-350M (ambos residentes)."
     "$OVM" on
     ;;
   off|unload)
-    echo "OpenVINO: volviendo al default (Qwen3 + embeddings)."
+    echo "OpenVINO: volviendo al default (Qwen3B-4B)."
     shift
     "$OVM" off
     ;;
   reload) "$OVM" reload;;
   *) echo "Uso: ovms-mgr.sh {list|status|load <modelo|alias>|on|off|reload}"
-     echo "  Alias actual: qwen3|qwen30 => Qwen3-30B-A3B-Instruct-2507-int4-ov"
-     echo "  (unload = off: en OVMS los embeddings no se descargan, y el LLM vuelve a Qwen3)";;
+     echo "  Alias actual: qwen3b|qwen => Qwen3B-4B-int4-ov | 350m|lfm => LFM2.5-350M-int8-ov";;
 esac

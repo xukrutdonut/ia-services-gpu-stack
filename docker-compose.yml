@@ -254,11 +254,11 @@ services:
       - "44"
       - "992"
     volumes:
-      - /home/arkantu/produccion/openvino-models/.openvino-ir:/models:rw
+      - /mnt/data/modelos/openvino/ir:/models:rw
       - ov_cache:/tmp/ov_cache
     command:
       - --config_path
-      - /models/config.json
+      - /models/servables.json
       - --rest_port
       - "8000"
       - --port
@@ -294,9 +294,9 @@ services:
   # La GPU se entrega por CDI; si no está disponible, este servicio falla.
   # ==========================================
   ninfer-server:
-    image: ninfer-v100:60dc003-sm70
-    container_name: ninfer-serve
-    restart: always
+    image: 192.168.0.101:5555/ninfer-asha:0.21.0
+    container_name: ninfer-serve-asha
+    restart: "no"
     network_mode: host
     ipc: host
     devices:
@@ -306,23 +306,10 @@ services:
         soft: -1
         hard: -1
     volumes:
-      - /home/arkantu/produccion/ninfer-v100/grafts:/grafts:ro
       - type: bind
         source: /mnt/data/modelos/ninfer
         target: /models
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ./ninfer/ninfer-router.ini
-        target: /config/ninfer-router.ini
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./ninfer/ninfer-container-entrypoint.sh
-        target: /opt/ninfer/entrypoint.sh
-        read_only: true
-        bind:
-          create_host_path: false
-    command: ["/bin/sh", "/opt/ninfer/entrypoint.sh"]
+    command: ["/opt/ninfer/ninfer-serve", "--models-dir", "/models", "--models-max", "1", "--unload-idle-seconds", "120", "--max-context", "65536", "--fit-context", "16384", "--auto-host-cache", "--host", "0.0.0.0", "--port", "8090", "--api-key", "ninfer"]
