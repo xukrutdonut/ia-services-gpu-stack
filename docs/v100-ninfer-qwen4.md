@@ -46,6 +46,7 @@ librerías faltantes.
 --no-thinking                  Sin esto todo el presupuesto se va a reasoning_content.
 --reasoning-loop conclude      Antiloop: cada 512 tokens de pensamiento comprueba repetición.
 --stats-port 8091              /health, /metrics.
+--max-concurrency 4            Hasta 4 chats decodificando a la vez (ver abajo).
 ```
 
 Con `--spec mtp` el lookup n-gram queda inactivo ("copy proposals are not available for it");
@@ -62,6 +63,32 @@ la tabla solo trabaja en `--spec none`.
 
 Bench completo: `~/workspace/proyectos/v100-benchmarks/rustingstrata/qwen4-ninfer-vs-rs-prefill.md`
 (repo `xukrutdonut/v100-benchmarks`).
+
+## Concurrencia (`--max-concurrency 4`, probado el 13-dic)
+
+Sin flag, el motor queda en `--max-concurrency 1`: decodifica una petición a la vez y el resto
+espera en cola (`waiting`). Con `--max-concurrency 4` (máximo 8 con `--spec`) se corren 4 de
+verdad en paralelo. Test con 4 peticiones lanzadas a la vez, 200 tokens cada una:
+
+| | wall K=4 | tok/s por chat | agregado |
+|---|---|---|---|
+| `--max-concurrency 1` | 10,1 s | 20→88 | **79 tok/s** |
+| `--max-concurrency 4` | 5,3 s | 38-40 c/u (parejos) | **152 tok/s** |
+| `--max-concurrency 4`, K=8 | 10,7 s | 4 corren + 4 esperan | 150 tok/s |
+
+- **~2× agregado** y mitad del wall con 4 chats. Con K=8 el agregado no sube (150): 4 lanes es
+  el punto dulce, más solo encola.
+- **Un solo chat no se penaliza**: en solitario sigue a ~87 tok/s. La concurrencia es un techo,
+  no un reparto fijo.
+- **Coste en VRAM despreciable**: 31.522 vs 31.416 MiB (+106 MiB). El motor dimensiona la KV como
+  `max_context × max_concurrency` (`kv_capacity_tokens` 262144 → 1048576, host KV 8 GiB): con 4
+  lanes y ventanas de 262k llenas a la vez ese presupuesto se reparte, así que para 4 chats
+  largos en paralelo conviene vigilarlo o bajar `--max-context`.
+- **`--spec mtp` + concurrencia > 1 funciona** (MTP aceptando 47-65 %, `running 4 | batch ~3.9`,
+  sin errores), antes sin probar.
+
+Los números de un solo stream en la tabla están medidos con tráfico ajeno vivo en :8090 (el
+gateway de Hermes manda prompts de 35k), así que son suelo, no techo.
 
 ## Cliente Hermes (perfil `localai`)
 
@@ -98,4 +125,6 @@ noviembre.
   reserva a Flash-Next e Inkling 2 con drafter propio.
 - El "285 tok/s decode / 4.500 prefill" del vídeo no se reproduce aquí: techo medido 131 decode
   y 2.345 prefill. Posibles causas: artefacto NVFP4 con drafter propio y/o V100-SXM2 a 300 W.
-- `--spec mtp` y `--max-concurrency > 1` no se han probado juntos.
+- Lanzar el servidor por `terminal(background=true)` lo mata el OOM: Hermes lo mete en un scope
+  con `MemoryMax` (~4 GiB) y el modelo necesita ~26 GiB. Para pruebas sueltas, `systemd-run --user
+  --unit=ninfer-test --collect` (así nace sin tope, `MemoryMax=infinity`), no un fork de shell.
