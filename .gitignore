@@ -3,3 +3,5 @@
 *.bak
 *.bak-*
 hermes-webui/workspace/
+__pycache__/
+*.pyc
