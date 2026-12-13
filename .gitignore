@@ -1,51 +1,5 @@
-# Secrets
 .env
-*.secret
-*.key
-
-# NPU driver binaries (146MB, obtain from intel-npu-driver snap)
-npu-drivers/
-intel-gemma4-optimum/npu-drivers/
-
-# Databases and runtime data
-*.db
-*.db-wal
-*.db-shm
-*.pid
-lm-chat/data/
-
-# Compiled binaries
-*.so
-*.so.*
-*.bin
-
-# Bench RX480: binario upstream llama-bench (~86 MB; usar bench-fetch-bin.sh)
-ia-gpu-amd-rx480/bench-bin/
-# Bench RX480: resultados generados
-ia-gpu-amd-rx480/results/*
-!ia-gpu-amd-rx480/results/.gitkeep
-
-# Bench dual-GPU (Arc + RX480): resultados generados
-benchmark/results/
-
-# Python
-__pycache__/
-*.pyc
-*.pyo
-*.egg-info/
-
-# Logs and crash dumps
-logs/
-*.log
-devcoredump*
-
-# OS
-.DS_Store
-Thumbs.db
-
-# IDE
-.vscode/
-.idea/
-
-# Estado runtime del router ninfer (no es config)
-.ninfer-current
+.env.*
+*.bak
+*.bak-*
+hermes-webui/workspace/
