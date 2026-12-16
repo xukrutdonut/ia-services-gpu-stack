@@ -28,6 +28,7 @@ class RetiredServicesTest(unittest.TestCase):
             "fetch-mcp",
             "nano-fs-tools-mcp",
             "searxng-mcp-http",
+            "ia-gpu-intel-openvino",
         }
         self.assertTrue(removed.isdisjoint(self.config["services"]))
 
@@ -62,9 +63,9 @@ class RetiredServicesTest(unittest.TestCase):
 
     def test_shared_services_and_volumes_remain(self):
         for name in ("open-terminal", "searxng", "searxng-mcp", "ninfer-server",
-                     "ia-gpu-intel-openvino", "hermes-webui"):
+                     "hermes-webui"):
             self.assertIn(name, self.config["services"])
-        for volume in ("open-terminal-data", "ov_cache", "hermes-agent-src"):
+        for volume in ("open-terminal-data", "hermes-agent-src"):
             self.assertIn(volume, self.config["volumes"])
         self.assertNotIn("mesh-orchestrator-data", self.config.get("volumes", {}))
         self.assertNotIn("open-webui-data", self.config.get("volumes", {}))
