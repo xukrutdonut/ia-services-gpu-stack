@@ -18,10 +18,12 @@ MOODLE_URL = os.environ.get("MOODLE_URL", "https://moodle.neuropedialab.org").rs
 MOODLE_TOKEN = os.environ.get("MOODLE_TOKEN", "REDACTED")
 
 # Endpoints de inferencia local
-INTEL_OPENVINO_URL = os.environ.get("INTEL_OPENVINO_URL", "http://lms-optimum-intel:8000/v1")
-INTEL_FALLBACK_URL = os.environ.get("INTEL_FALLBACK_URL", "http://192.168.0.100:8006/v1")
+INTEL_OPENVINO_URL = os.environ.get("INTEL_OPENVINO_URL", "http://192.168.0.100:8090/v1")
+INTEL_FALLBACK_URL = os.environ.get("INTEL_FALLBACK_URL", "http://192.168.0.100:8090/v1")
+# ninfer (:8090) exige Authorization: Bearer <key>; el resto de motores lo ignoran.
+INTEL_API_KEY = os.environ.get("INTEL_API_KEY", "")
 
-DEFAULT_MODEL_INTEL = os.environ.get("DEFAULT_MODEL_INTEL", "Qwen3-30B-A3B-Instruct-2507-int4-ov")
+DEFAULT_MODEL_INTEL = os.environ.get("DEFAULT_MODEL_INTEL", "qwen4-35b-a3b")
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "900"))
 
 # ==========================================
@@ -70,7 +72,9 @@ async def query_llm(
                             "messages": messages,
                             "temperature": temperature,
                             "max_tokens": max_tokens
-                        }
+                        },
+                        headers=({"Authorization": f"Bearer {INTEL_API_KEY}"}
+                                 if INTEL_API_KEY else {})
                     )
                     if res.status_code == 200:
                         data = res.json()
