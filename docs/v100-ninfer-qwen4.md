@@ -3,6 +3,28 @@
 Motor de producción del perfil Hermes `localai` desde el 13-dic-2026. Sustituye a
 `rs-serve` (RustingStrata), que sigue instalado y parado.
 
+## Router de varios modelos en :8090 (desde 2026-12-21)
+
+`ninfer-qwen4.service` ya **no** pincha un artefacto en el ExecStart: arranca `ninfer-serve`
+del build **2026-12-21.1** en **modo router** (`--models-preset ~/modelos-local/ninfer/ninfer-router.ini
+--models-max 1`). El ini declara un `[id]` por modelo (= lo que ve `/v1/models` y el desplegable
+de Hermes) con sus flags propios:
+
+| id | artefacto | flags clave | carga en frío |
+|---|---|---|---:|
+| `qwen4-35b-a3b` | Qwen4-35B-A3B UD-Q4_K_M v3 + tabla n-gram | ctx 262144, chunk 4096, prefill-cublas, mtp 3, no-thinking, concluye, conc 4 | ~57 s |
+| `mistral5-nano` | NemoChonk-Nano-95B-A7B MXFP4 v4 | ctx 65536 (mínimo Hermes), host experts, mtp 2, conc 1 | ~2 m 38 s |
+
+`--models-max 1`: un solo modelo residente (32 GiB de VRAM). La primera petición a un modelo no
+cargado descarga el LRU y carga el pedido **dentro de la misma petición** (en Hermes el timeout
+de stream local es 900 s, sobra). El motor, en este modo, no carga nada al arrancar: `/v1/models`
+lista los dos ids `unloaded`. Matiz: `no-thinking = true` se aplica en qwen4; en Nano el template
+de Mistral ignora el flag (sale `thinking template default`, como en el bench).
+
+Para añadir un modelo: nueva sección `[id]` en el ini + `systemctl --user restart ninfer-qwen4`
+(no hay que tocar la unit). La unit `ninfer-mistral5-nano.service` queda como alternativa manual
+deshabilitada (misma porta, `Conflicts=`).
+
 ## Servicio
 
 | | |
