@@ -3,6 +3,7 @@ networks:
     driver: bridge
 volumes:
   hermes-agent-src: null
+  ov_cache: null
   lms-config: null
   open-terminal-data: null
 services:
@@ -212,6 +213,78 @@ services:
       - /home/arkantu/.local/share/docker-agent/cagent:/home/agent/.cagent
     stdin_open: true
     tty: true
+
+  # ==========================================
+  # IA-GPU-INTEL-OPENVINO (OVMS, iGPU Arc + NPU)
+  # OVMS :8006 -> :8000. Chat LLM int4 en la iGPU Xe2 (mediapipe multi-servable)
+  # y OCR/embeddings por model_config_list. La NPU Intel (AI Boost) queda
+  # disponible en el mismo contenedor (la imagen oficial trae el stack NPU).
+  # La iGPU es un motor independiente de la V100 (ninfer :8090) y de la RX480
+  # (llama.cpp Vulkan :8081): sirve subagentes de fondo y tareas auxiliares.
+  # ==========================================
+  ia-gpu-intel-openvino:
+    image: openvino/model_server:latest-gpu
+    container_name: ia-gpu-intel-openvino
+    restart: unless-stopped
+    shm_size: "8gb"
+    mem_limit: 44g
+    memswap_limit: 44g
+    ports:
+      - "8006:8000"
+    ipc: host
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    devices:
+      # Solo el iGPU Intel (00:02.0) + NPU. by-path: estable por PCI (la
+      # reenumeracion del kernel cambia cardN entre arranques).
+      - source: /dev/dri/by-path/pci-0000:00:02.0-card
+        target: /dev/dri/card0
+        permissions: rwm
+      - source: /dev/dri/by-path/pci-0000:00:02.0-render
+        target: /dev/dri/renderD128
+        permissions: rwm
+      - /dev/accel/accel0:/dev/accel/accel0
+    group_add:
+      - "44"
+      - "992"
+    volumes:
+      - /mnt/data/modelos/openvino/ir:/models:rw
+      - ov_cache:/tmp/ov_cache
+    command:
+      - --config_path
+      - /models/servables.json
+      - --rest_port
+      - "8000"
+      - --port
+      - "9000"
+      - --log_level
+      - INFO
+    environment:
+      - ONEAPI_DEVICE_SELECTOR=level_zero:0
+      - ZES_ENABLE_SYSMAN=1
+      - ZE_AFFINITY_MASK=0
+      - UR_L0_ENABLE_RELAXED_ALLOCATION_LIMITS=1
+      - SYCL_PI_LEVEL_ZERO_USM_RESIDENT=1
+      - NEOReadDebugKeys=1
+      - OverrideGpuAddressSpace=48
+      - DisableImplicitScaling=0
+      - IGC_EnableDPEmulation=0
+      - MESA_VK_DEVICE_SELECT=8086:7d51!
+      - GGML_VK_VISIBLE_DEVICES=0
+      - OMP_NUM_THREADS=16
+      - KMP_AFFINITY=granularity=fine,compact,1,0
+      - NPU_PLATFORM=3720
+    networks:
+      - ia-routing-stack
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum
 
   # ==========================================
   # NINFER-SERVER (Tesla V100)

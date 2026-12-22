@@ -28,7 +28,6 @@ class RetiredServicesTest(unittest.TestCase):
             "fetch-mcp",
             "nano-fs-tools-mcp",
             "searxng-mcp-http",
-            "ia-gpu-intel-openvino",
         }
         self.assertTrue(removed.isdisjoint(self.config["services"]))
 
