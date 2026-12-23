@@ -1,11 +1,11 @@
-# V100 — NInfer Qwen4-35B-A3B (`ninfer-qwen4.service`)
+# V100 — NInfer Qwen4-35B-A3B (`ninfer-v100.service`)
 
 Motor de producción del perfil Hermes `localai` desde el 13-dic-2026. Sustituye a
 `rs-serve` (RustingStrata), que sigue instalado y parado.
 
 ## Router de varios modelos en :8090 (desde 2026-12-21)
 
-`ninfer-qwen4.service` ya **no** pincha un artefacto en el ExecStart: arranca `ninfer-serve`
+`ninfer-v100.service` ya **no** pincha un artefacto en el ExecStart: arranca `ninfer-serve`
 del build **2026-12-21.1** en **modo router** (`--models-preset ~/modelos-local/ninfer/ninfer-router.ini
 --models-max 1`). El ini declara un `[id]` por modelo (= lo que ve `/v1/models` y el desplegable
 de Hermes) con sus flags propios:
@@ -21,7 +21,14 @@ de stream local es 900 s, sobra). El motor, en este modo, no carga nada al arran
 lista los dos ids `unloaded`. Matiz: `no-thinking = true` se aplica en qwen4; en Nano el template
 de Mistral ignora el flag (sale `thinking template default`, como en el bench).
 
-Para añadir un modelo: nueva sección `[id]` en el ini + `systemctl --user restart ninfer-qwen4`
+La unidad arranca además con **`--structured-output`** (global): obliga a los tool calls strictos
+a cumplir su JSON Schema (las gramáticas XGrammar impiden el `[TOOL_CALLS]` con JSON malformado que
+Mistral 5 Nano emitía como texto en delegate_task) y hace funcionar `response_format` (la
+generación de títulos de Hermes dejaba de fallar con `HTTP 400 response_format_not_supported`).
+Verificado 2026-12-23: `response_format` json_schema OK y tool call anidado con 2 tasks parseado
+por Hermes (`tool_calls=1`, args JSON válido).
+
+Para añadir un modelo: nueva sección `[id]` en el ini + `systemctl --user restart ninfer-v100`
 (no hay que tocar la unit). La unit `ninfer-mistral5-nano.service` queda como alternativa manual
 deshabilitada (misma porta, `Conflicts=`).
 
@@ -29,13 +36,13 @@ deshabilitada (misma porta, `Conflicts=`).
 
 | | |
 |---|---|
-| Unidad | `~/.config/systemd/user/ninfer-qwen4.service` (systemd **user**, `enabled`, linger activo) |
-| Estado | `systemctl --user status ninfer-qwen4` |
+| Unidad | `~/.config/systemd/user/ninfer-v100.service` (systemd **user**, `enabled`, linger activo) |
+| Estado | `systemctl --user status ninfer-v100` |
 | API | `http://0.0.0.0:8090/v1` (OpenAI-compatible), bearer `ninfer` |
 | Salud/stats | `http://127.0.0.1:8091/health`, `/stats`, `/metrics` |
 | WebUI | `http://127.0.0.1:8090/` |
-| Logs | `journalctl --user -u ninfer-qwen4 -f` |
-| Reinicio | `systemctl --user restart ninfer-qwen4` (~40 s: recarga 21,4 GiB del NVMe) |
+| Logs | `journalctl --user -u ninfer-v100 -f` |
+| Reinicio | `systemctl --user restart ninfer-v100` (~40 s: recarga 21,4 GiB del NVMe) |
 
 `Restart=always`, `RestartSec=5`, `StartLimitBurst=7` cada 300 s.
 
@@ -124,7 +131,7 @@ Verificación rápida: `HERMES_PROFILE=localai hermes -z "Responde OK"`.
 ## Revertir a RustingStrata
 
 ```sh
-systemctl --user disable --now ninfer-qwen4
+systemctl --user disable --now ninfer-v100
 docker start rs-serve          # CMD con --mtp 2 --spec-type suffix + antiloop
 # y devolver el alias qwen4 a provider rustingstrata / :8080 / Qwen4-35B-A3B-Q4_K_M
 ```
@@ -150,3 +157,38 @@ noviembre.
 - Lanzar el servidor por `terminal(background=true)` lo mata el OOM: Hermes lo mete en un scope
   con `MemoryMax` (~4 GiB) y el modelo necesita ~26 GiB. Para pruebas sueltas, `systemd-run --user
   --unit=ninfer-test --collect` (así nace sin tope, `MemoryMax=infinity`), no un fork de shell.
+
+## Límite de potencia y prueba térmica (2026-12-23)
+
+`v100-thermal-guard.service` (`/opt/v100-fan/thermal-guard.py`) aplica `nvidia-smi -pl` al
+arranque y lo ajusta cada 5 s. El 2026-12-23 se probó el Noctua con el codo nuevo subiendo `PL_NORMAL`/`PL_HOT` a **250 W**; tras el
+barrido se dejó en **140/140 W** (decisión del usuario, 2026-12-23; en carga queda ~81 °C).
+
+Prueba con 10 prefills seguidos de qwen4-35b-a3b (20.631 tokens de prompt, ~9,3 s cada uno, 95 s
+de carga continua, monitor 2 s en `/home/arkantu/.hermes/cache/scratch/v100_TEST_thermal2.csv`):
+
+| Magnitud | Medido (250 W, carga sostenida) |
+|---|---|
+| Potencia | picos 223–224 W, media 145–160 W en carga |
+| Temperatura GPU / VRAM | 82–83 °C / 80–84 °C sostenido |
+| Ventilador | duty 100 % (≈8040 rpm) casi todo el rato |
+| Throttle | `0x20` SW Thermal Slowdown en ~17/45 muestras; SM 1147–1380 MHz (media 1250) |
+| Rendimiento | prefill 2,65 k tok/s, decode ~112 tok/s (con throttle incluido) |
+| Enfriamiento tras carga | 83 → 70 °C en ~12 s |
+
+### Barrido de límite de potencia (carga: 10 prefills de 20.631 tok de qwen4)
+
+| PL | prefill | TTFT | decode | GPU máx / media | VRAM máx | Throttle | Duty fan |
+|---|---|---|---|---|---|---|---|
+| **120 W** | 2,08 k tok/s | 9,97 s | 107,5 tok/s | **80,0 / 78,2 °C** | 83 °C | PwrCap | 40–77 % |
+| 160 W | 2,48 k tok/s | 8,39 s | 114,6 tok/s | 83,0 / 78,0 °C | 84 °C | PwrCap + SW Térmico | 100 % |
+| 250 W | 2,69 k tok/s | 7,72 s | 111,5 tok/s | 83,0 / 75,9 °C | 84 °C | PwrCap + SW Térmico | 100 % |
+
+Conclusión: para **máximo 80 °C en la GPU** el cap óptimo medido es **120 W** (PL_NORMAL=PL_HOT=120);
+finalmente el usuario eligió **140 W** (~81 °C en carga, más prefill).
+a costa de ~23 % de prefill frente a 250 W y ~16 % frente a 160 W. Cualquier cap ≥160 W deja que
+la GPU boostee hasta su objetivo térmico de 82–83 °C con throttle intermitente y fan al 100 %.
+La VRAM marca ~3 °C más que la GPU (83 °C ya a 120 W). No se cayó del bus durante este barrido.
+Ojo: el 2026-12-23 a las 10:17 la tarjeta sí se cayó del bus (Xid 79, `Unknown header type 7f`) al
+subir a 250 W, justo durante la primera petición a mistral5-nano (tráfico de expertos por OCuLink);
+solo revivió con reinicio completo del host. Si se repite, bajar el límite.
