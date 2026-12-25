@@ -1,45 +1,46 @@
 #!/usr/bin/env python3
-"""Benchmark directo vs NeuralSplice (:18092) para los 3 motores del homelab."""
+"""Benchmark directo vs gateway unificado :18092 (NeuralSplice + NPU) via /v1/chat/completions."""
 import json, statistics, time, urllib.request
 
-# La key del llama-server de la RX480 vive en el .env del stack (no es la de Hermes).
 _env = {}
 for line in open('/home/arkantu/produccion/ia/ia-services-stack/.env'):
     line = line.strip()
     if '=' in line and not line.startswith('#'):
         k, v = line.split('=', 1)
         _env[k] = v
-key_rx = _env['RX480_API_KEY']
+KEY_RX = _env['RX480_API_KEY']
+KEY_NINFER = 'ninfer'
 
 PROMPT = "Explica en tres frases por qué el cielo es azul, sin tecnicismos."
-MAXTOK = 96
-
-TARGETS = [
-    ("V100 ninfer", "qwen4-35b-a3b", "http://127.0.0.1:8090/v1", "ninfer"),
-    ("RX480 llama.cpp", "qwen3-4b-rx480", "http://127.0.0.1:8081/v1", key_rx),
-    ("Arc iGPU OVMS", "Qwen3-4B-64k-int4-ov", "http://127.0.0.1:8006/v1", None),
-]
+MAXTOK = 128
 GATEWAY = "http://127.0.0.1:18092/v1"
 
+TARGETS = [
+    # nombre, modelo, base directa, key
+    ("V100 ninfer", "qwen4-35b-a3b", "http://127.0.0.1:8090/v1", KEY_NINFER),
+    ("RX480 llama.cpp", "qwen3-4b-rx480", "http://127.0.0.1:8081/v1", KEY_RX),
+    ("Arc OVMS", "Qwen3-4B-64k-int4-ov", "http://127.0.0.1:8006/v1", None),
+    ("Arc OVMS LFM", "LFM2.5-350M-int8-ov", "http://127.0.0.1:8006/v1", None),
+]
 
-def stream(base, model, key, max_tokens=MAXTOK, prompt=PROMPT):
-    body = json.dumps({"model": model, "prompt": prompt, "max_tokens": max_tokens,
-                       "temperature": 0, "stream": True}).encode()
+
+def chat(base, model, key, max_tokens=MAXTOK):
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": PROMPT}],
+                       "max_tokens": max_tokens, "temperature": 0, "stream": True}).encode()
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     t0 = time.perf_counter()
     ttft = None
-    text = []
-    usage = None
-    finish = None
+    pieces = []
+    reasoning = []
     junk = 0
-    req = urllib.request.Request(f"{base}/completions", data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=300) as r:
+    req = urllib.request.Request(f"{base}/chat/completions", data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=600) as r:
         for raw in r:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
-                if line and line != "\r":
+                if line:
                     junk += 1
                 continue
             payload = line[5:].strip()
@@ -49,22 +50,19 @@ def stream(base, model, key, max_tokens=MAXTOK, prompt=PROMPT):
                 d = json.loads(payload)
             except json.JSONDecodeError:
                 continue
-            ch = (d.get("choices") or [{}])[0]
-            piece = ch.get("text") or ""
+            delta = (d.get("choices") or [{}])[0].get("delta") or {}
+            piece = delta.get("content") or ""
+            think = delta.get("reasoning_content") or ""
             if piece and ttft is None:
                 ttft = time.perf_counter() - t0
-            text.append(piece)
-            if ch.get("finish_reason"):
-                finish = ch["finish_reason"]
-            if d.get("usage"):
-                usage = d["usage"]
-            if d.get("timings"):
-                usage = {**(usage or {}), **{k: d["timings"].get(k) for k in ("predicted_n", "prompt_n")}}
+            if piece:
+                pieces.append(piece)
+            if think:
+                reasoning.append(think)
     total = time.perf_counter() - t0
-    out = "".join(text)
-    n = sum(1 for p in text if p)  # un evento SSE por token en estos tres motores
-    return {"ttft_s": ttft, "total_s": total, "tokens": n, "tok_s": n / total if total > 0 else 0,
-            "text": out, "finish": finish, "junk": junk}
+    n = len(pieces)  # un frame SSE por token en estos motores
+    return {"ttft_s": ttft, "total_s": total, "tokens": n, "tok_s": n / total if total else 0,
+            "text": "".join(pieces), "reasoning_tokens": len(reasoning), "junk": junk}
 
 
 def med(xs):
@@ -73,35 +71,47 @@ def med(xs):
 
 results = {}
 for name, model, base, key in TARGETS:
-    runs_d, runs_g = [], []
+    direct_runs, gw_runs = [], []
     for i in range(3):
-        rd = stream(base, model, key)
-        rg = stream(GATEWAY, model, None)
-        if i > 0:  # la primera es calentamiento
-            runs_d.append(rd); runs_g.append(rg)
-    same = runs_d[-1]["text"] == runs_g[-1]["text"]
-    row = {
-        "directo": {"ttft_s": round(med([r["ttft_s"] for r in runs_d]), 3),
-                     "total_s": round(med([r["total_s"] for r in runs_d]), 3),
-                     "tok_s": round(med([r["tok_s"] for r in runs_d]), 2),
-                     "tokens": runs_d[-1]["tokens"]},
-        "neuralsplice": {"ttft_s": round(med([r["ttft_s"] for r in runs_g]), 3),
-                          "total_s": round(med([r["total_s"] for r in runs_g]), 3),
-                          "tok_s": round(med([r["tok_s"] for r in runs_g]), 2),
-                          "tokens": runs_g[-1]["tokens"]},
-        "overhead_total_s": round(med([r["total_s"] for r in runs_g]) - med([r["total_s"] for r in runs_d]), 3),
-        "overhead_ttft_s": round(med([r["ttft_s"] for r in runs_g]) - med([r["ttft_s"] for r in runs_d]), 3),
-        "texto_igual": same,
-        "junk_directo": runs_d[-1]["junk"],
-        "junk_gateway": runs_g[-1]["junk"],
-        "texto": runs_g[-1]["text"][:90],
+        rd = chat(base, model, key)
+        rg = chat(GATEWAY, model, None)
+        if i > 0:
+            direct_runs.append(rd)
+            gw_runs.append(rg)
+    results[name] = {
+        "directo": {
+            "ttft_s": round(med([r["ttft_s"] or 0 for r in direct_runs]), 3),
+            "total_s": round(med([r["total_s"] for r in direct_runs]), 3),
+            "tok_s": round(med([r["tok_s"] for r in direct_runs]), 2),
+            "tokens": direct_runs[-1]["tokens"],
+            "reasoning_tokens": direct_runs[-1]["reasoning_tokens"],
+        },
+        "gateway": {
+            "ttft_s": round(med([r["ttft_s"] or 0 for r in gw_runs]), 3),
+            "total_s": round(med([r["total_s"] for r in gw_runs]), 3),
+            "tok_s": round(med([r["tok_s"] for r in gw_runs]), 2),
+            "tokens": gw_runs[-1]["tokens"],
+            "reasoning_tokens": gw_runs[-1]["reasoning_tokens"],
+        },
+        "texto_igual": direct_runs[-1]["text"] == gw_runs[-1]["text"],
+        "texto_directo": direct_runs[-1]["text"][:120],
+        "texto_gateway": gw_runs[-1]["text"][:120],
     }
-    results[name] = row
 
-# `model: auto` no existe en engine-door (http-proxy): comprobar que responde 404 claro
-try:
-    auto = stream(GATEWAY, "auto", None, max_tokens=8, prompt="2+2=")
-    auto_rec = {"auto_ok": bool(auto["text"].strip())}
-except Exception as exc:  # noqa: BLE001
-    auto_rec = {"auto_ok": False, "auto_error": f"{type(exc).__name__}: {exc}"}
-print(json.dumps({"results": results, **auto_rec}, indent=2, ensure_ascii=False))
+# embeddings: gateway (:18092 -> NPU :8012) vs directo
+def embed(base):
+    body = json.dumps({"model": "qwen3-embedding-0.6b-int4-ov", "input": ["hola mundo"]}).encode()
+    t0 = time.perf_counter()
+    r = urllib.request.urlopen(urllib.request.Request(f"{base}/embeddings", data=body,
+                               headers={"Content-Type": "application/json"}), timeout=60)
+    d = json.loads(r.read())
+    return d["data"][0]["embedding"], time.perf_counter() - t0
+
+e_dir, t_dir = embed("http://127.0.0.1:8012/v1")
+e_gw, t_gw = embed("http://127.0.0.1:18092/v1")
+maxdiff = max(abs(a - b) for a, b in zip(e_dir, e_gw))
+print(json.dumps({"results": results,
+                  "embeddings": {"dim": len(e_gw), "iguales": maxdiff < 1e-9,
+                                 "max_diff": maxdiff,
+                                 "directo_s": round(t_dir, 3), "gateway_s": round(t_gw, 3)}},
+                 indent=2, ensure_ascii=False))

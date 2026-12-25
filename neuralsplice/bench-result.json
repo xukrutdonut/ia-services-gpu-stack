@@ -2,65 +2,86 @@
   "results": {
     "V100 ninfer": {
       "directo": {
-        "ttft_s": 0.096,
-        "total_s": 1.637,
-        "tok_s": 26.57,
-        "tokens": 44
+        "ttft_s": 0.049,
+        "total_s": 1.413,
+        "tok_s": 29.38,
+        "tokens": 42,
+        "reasoning_tokens": 0
       },
-      "neuralsplice": {
-        "ttft_s": 0.097,
-        "total_s": 1.741,
-        "tok_s": 25.34,
-        "tokens": 44
+      "gateway": {
+        "ttft_s": 0.048,
+        "total_s": 1.375,
+        "tok_s": 29.82,
+        "tokens": 41,
+        "reasoning_tokens": 0
       },
-      "overhead_total_s": 0.104,
-      "overhead_ttft_s": 0.002,
       "texto_igual": true,
-      "junk_directo": 0,
-      "junk_gateway": 0,
-      "texto": "\n\nEl cielo es azul porque la luz del sol se dispersa al pasar por la atmósfera. Los colore"
+      "texto_directo": "La luz del sol parece blanca, pero está compuesta por muchos colores viajan en ondas de distintos tamaños. Cuando esa lu",
+      "texto_gateway": "La luz del sol parece blanca, pero está compuesta por muchos colores viajan en ondas de distintos tamaños. Cuando esa lu"
     },
     "RX480 llama.cpp": {
       "directo": {
-        "ttft_s": 0.023,
-        "total_s": 2.41,
-        "tok_s": 39.84,
-        "tokens": 96
+        "ttft_s": 0.027,
+        "total_s": 2.299,
+        "tok_s": 38.28,
+        "tokens": 88,
+        "reasoning_tokens": 0
       },
-      "neuralsplice": {
-        "ttft_s": 0.025,
-        "total_s": 2.382,
-        "tok_s": 40.31,
-        "tokens": 96
+      "gateway": {
+        "ttft_s": 0.026,
+        "total_s": 2.34,
+        "tok_s": 37.6,
+        "tokens": 88,
+        "reasoning_tokens": 0
       },
-      "overhead_total_s": -0.028,
-      "overhead_ttft_s": 0.002,
       "texto_igual": true,
-      "junk_directo": 0,
-      "junk_gateway": 0,
-      "texto": "  \nEl cielo parece azul porque la luz del sol se dispersa más en las longitudes de onda má"
+      "texto_directo": "El cielo es azul porque las moléculas del aire dispersan la luz azul más que otras colores.  \nEsta luz azul se refleja e",
+      "texto_gateway": "El cielo es azul porque las moléculas del aire dispersan la luz azul más que otras colores.  \nEsta luz azul se refleja e"
     },
-    "Arc iGPU OVMS": {
+    "Arc OVMS": {
       "directo": {
-        "ttft_s": 0.228,
-        "total_s": 7.493,
-        "tok_s": 12.55,
-        "tokens": 94
+        "ttft_s": 0.0,
+        "total_s": 12.566,
+        "tok_s": 0.0,
+        "tokens": 0,
+        "reasoning_tokens": 123
       },
-      "neuralsplice": {
-        "ttft_s": 0.272,
-        "total_s": 7.907,
-        "tok_s": 11.89,
-        "tokens": 94
+      "gateway": {
+        "ttft_s": 0.35,
+        "total_s": 6.488,
+        "tok_s": 10.67,
+        "tokens": 69,
+        "reasoning_tokens": 0
       },
-      "overhead_total_s": 0.414,
-      "overhead_ttft_s": 0.044,
+      "texto_igual": false,
+      "texto_directo": "",
+      "texto_gateway": "El cielo parece azul porque la luz del sol, que es blanca, se descompone en colores cuando pasa por la atmósfera. Las mo"
+    },
+    "Arc OVMS LFM": {
+      "directo": {
+        "ttft_s": 0.067,
+        "total_s": 1.409,
+        "tok_s": 68.12,
+        "tokens": 96,
+        "reasoning_tokens": 0
+      },
+      "gateway": {
+        "ttft_s": 0.063,
+        "total_s": 1.292,
+        "tok_s": 74.31,
+        "tokens": 96,
+        "reasoning_tokens": 0
+      },
       "texto_igual": true,
-      "junk_directo": 93,
-      "junk_gateway": 93,
-      "texto": " El cielo parece azul porque la luz del sol, que es blanca, se descompone en colores cuand"
+      "texto_directo": "1. El cielo es azul porque la luz del sol se dispersa en todas direcciones, como si el cielo se llenara de gotas de agua",
+      "texto_gateway": "1. El cielo es azul porque la luz del sol se dispersa en todas direcciones, como si el cielo se llenara de gotas de agua"
     }
   },
-  "auto_ok": false,
-  "auto_error": "HTTPError: HTTP Error 404: Not Found"
+  "embeddings": {
+    "dim": 1024,
+    "iguales": true,
+    "max_diff": 0.0,
+    "directo_s": 0.775,
+    "gateway_s": 0.747
+  }
 }

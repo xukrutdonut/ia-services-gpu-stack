@@ -1,0 +1,21 @@
+{
+  "ovms-qwen": {
+    "url": "http://127.0.0.1:8006",
+    "model": "Qwen3-4B-64k-int4-ov",
+    "family": "ovms",
+    "default_body_fields": {"chat_template_kwargs": {"enable_thinking": false}},
+    "prefill_s": [0.0, 0.001006693349516236, 9.656731737151877e-08],
+    "decode_s": [0.08169187241475422, 7.57841437149218e-06],
+    "basis": "measured"
+  },
+  "lfm-arc": {
+    "url": "http://127.0.0.1:8006",
+    "model": "LFM2.5-350M-int8-ov",
+    "family": "ovms"
+  },
+  "npu-embed": {
+    "url": "http://127.0.0.1:8012",
+    "model": "qwen3-embedding-0.6b-int4-ov",
+    "family": "openai"
+  }
+}

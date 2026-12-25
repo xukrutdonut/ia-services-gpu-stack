@@ -64,32 +64,44 @@ se preservan en el [archivo histórico no operativo](docs/history/inference-befo
 
 ## NeuralSplice (front door unificado, `:18092`)
 
-`neuralsplice` sirve un único endpoint OpenAI-compatible en loopback `:18092`
-con los tres motores del host bajo el mismo puerto y enrutado **por id de
-modelo**. En este modo es un proxy HTTP (`engine-door mode=http-proxy`): no
-acepta `model: auto` ni decode gestionado; cada petición va al motor cuyo
-`/v1/models` publica ese id.
+`neuralsplice-front` (nginx en `:18092`) delante de `neuralsplice`
+(`splice-engine-door` en `:18093`) publica **un solo endpoint OpenAI-compatible**
+para todo el host: chat/completions a los LLM y embeddings a la NPU.
 
 | Modelo pedido a `:18092` | Motor real |
 |---|---|
 | `qwen4-35b-a3b` (y el resto de ids de ninfer) | V100 ninfer `:8090` |
 | `qwen3-4b-rx480` | RX480 llama.cpp `:8081` vía `rx480-auth-proxy` `:18082` |
-| `Qwen3-4B-64k-int4-ov` | Arc iGPU OVMS `:8006` |
+| `Qwen3-4B-64k-int4-ov` | Arc iGPU OVMS `:8006` (con `enable_thinking: false` por defecto) |
+| `LFM2.5-350M-int8-ov` | Arc iGPU OVMS `:8006` (modelo rápido, ~70 tok/s) |
+| `qwen3-embedding-0.6b-int4-ov` | NPU Intel `:8012` (solo `/v1/embeddings`) |
 
+- El door nativo solo implementa `/v1/chat/completions`, `/v1/completions` y
+  `/v1/models`; por eso `neuralsplice-front` intercepta `POST /v1/embeddings`
+  y lo manda a la NPU (`:8012`), y todo lo demás al door (`:18093`). El modelo
+  de embeddings aparece igualmente en `:18092/v1/models`.
+- La NPU Intel (AI Boost) de este equipo **solo compila modelos de embeddings y
+  clasificación**: sus `ov_compiled_model` con decodificadores de texto (qwen3-0.6b)
+  no pasan del compilador `vcl`, así que no puede actuar de drafter ni de LLM.
+- El campo `default_body_fields` de `engine-door` (`neuralsplice/extra-engines.json`)
+  inyecta `chat_template_kwargs.enable_thinking=false` en las peticiones a
+  `ovms-qwen`: sin eso OVMS gastaba todo el `max_tokens` en `reasoning_content`
+  y devolvía `content` vacío (~12,6 s sin respuesta útil); con ello responde en
+  ~6,5 s (medido 2026-12-25, ver `neuralsplice/BENCHMARK.md`).
 - El `llama-server` de la RX480 exige `--api-key`, y el descubrimiento de
   NeuralSplice no manda `Authorization`; por eso `rx480-auth-proxy`
   (`nginx:alpine`, `neuralsplice/nginx-rx480.conf.template`) inyecta el Bearer
   desde `RX480_API_KEY` del `.env`.
-- OVMS se añade a mano (`neuralsplice/ovms-engines.json` + `ovms-modes.json`):
+- OVMS se añade a mano (`neuralsplice/extra-engines.json` + `ovms-modes.json`):
   el bench automático de NeuralSplice siempre mide `models[0]` y en OVMS ese es
   `ocr-db-detect`, no el LLM. El coste medido de `Qwen3-4B-64k-int4-ov`
   (512/2048 tokens, 2026-12-25) está en ese JSON.
-- El front door solo implementa `/v1/completions` y `/v1/chat/completions`
-  (más `/v1/models`): los embeddings de la NPU `:8012` no pasan por aquí.
 - En este modo es **routing puro** (`engine-door mode=http-proxy`,
   `acceleration=false`): el trial de `splice up` no acepta decode gestionado
   porque los pesos los sirven motores ajenos al contenedor. Para aceleración
-  real hay que servir un GGUF con `splice up MODEL.gguf` en la misma máquina.
+  real (Neural Reflex/spec-decode) hay que servir un GGUF con
+  `splice up MODEL.gguf` en una GPU libre: aquí la V100 tiene 32/32 GiB con
+  ninfer y el GGUF Qwen4-35B-A3B ocupa 33 GB, y la RX480 sirve delegación.
 - Estado y ruta renderizada: `./neuralsplice/state/` (volumen del contenedor
   en `/var/lib/neuralsplice`). `bench_gateway.py` mide directo vs `:18092`.
 - El build de `neuralsplice` usa como contexto el checkout

@@ -337,6 +337,20 @@ services:
         constraints:
         - node.hostname == khazad-dum
 
+  neuralsplice-front:
+    image: nginx:alpine
+    container_name: neuralsplice-front
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - neuralsplice
+    volumes:
+      - ./neuralsplice/nginx-front.conf.template:/etc/nginx/templates/default.conf.template:ro
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum
+
   neuralsplice:
     build:
       context: /home/arkantu/workspace/neuralsplice
@@ -355,14 +369,14 @@ services:
       HF_HUB_OFFLINE: "1"
     volumes:
       - ./neuralsplice/state:/var/lib/neuralsplice
-      - ./neuralsplice/ovms-engines.json:/etc/neuralsplice/ovms-engines.json:ro
+      - ./neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
       - ./neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
     command:
       - up
       - --endpoints
       - http://127.0.0.1:8090,http://127.0.0.1:18082
       - --engines
-      - /etc/neuralsplice/ovms-engines.json
+      - /etc/neuralsplice/extra-engines.json
       - --modes
       - /etc/neuralsplice/ovms-modes.json
       - --out
@@ -372,7 +386,7 @@ services:
       - --lengths
       - "512,2048"
       - --port
-      - "18092"
+      - "18093"
       - --bind
       - 127.0.0.1
     deploy:
