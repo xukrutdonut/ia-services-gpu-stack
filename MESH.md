@@ -108,3 +108,12 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   `/home/arkantu/workspace/neuralsplice` (repo `joshuaswarren/neuralsplice`), con
   el Dockerfile en `neuralsplice/Dockerfile`.
 - Resultados del benchmark del 2026-12-25: [neuralsplice/BENCHMARK.md](neuralsplice/BENCHMARK.md).
+- **Experimento decode gestionado con Strata (2026-12-25)**: se construyó `neuralsplice:cuda`
+  (CUDA sm_70 + `splice install strata --cuda-arch 70`) y se sirvió el pack Q4Lite
+  `strata-engine/Qwen4-35B-A3B-Strata` (Balanced 22,6 GB + PLE-Q4 11,5 GB en RAM + tokenizer) en
+  la V100: managed-decode OK (84,4 tok/s decode prosa vs 57,3 de NInfer) pero **prefill ~2,9×
+  más lento** (646-688 vs 1942-1998 tok/s) y **sin especulación en sm_70** (el drafter
+  `MTP.strata`/DFlash2 exige sm_75: `q4_dflash2: requires NVIDIA sm_75 or newer`). Veredicto:
+  NInfer sigue como motor de producción de `qwen4-35b-a3b`; NeuralSplice queda como
+  compositor/enrutador. Detalle y scripts:
+  [neuralsplice-strata-v100-bench](https://github.com/xukrutdonut/neuralsplice-strata-v100-bench).
