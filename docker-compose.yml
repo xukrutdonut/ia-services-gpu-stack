@@ -332,6 +332,30 @@ services:
       - RX480_API_KEY=${RX480_API_KEY:?define RX480_API_KEY en .env}
     volumes:
       - ./neuralsplice/nginx-rx480.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      # espera a que el proxy responda /v1/models (nginx listo y llama-server de la RX480 cargado);
+      # sin esto `splice up` puede descubrir 18082 con modelo vacío si arranca antes que el motor
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:18082/v1/models >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum
+
+  neuralsplice-auto:
+    image: neuralsplice:local
+    container_name: neuralsplice-auto
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - neuralsplice
+    entrypoint: ["/opt/venv/bin/python3", "/opt/auto_router.py"]
+    command: ["--listen", "127.0.0.1:18096", "--upstream", "http://127.0.0.1:18093"]
+    volumes:
+      - ./neuralsplice/auto_router.py:/opt/auto_router.py:ro
     deploy:
       placement:
         constraints:
@@ -360,7 +384,8 @@ services:
     restart: unless-stopped
     network_mode: host
     depends_on:
-      - rx480-auth-proxy
+      rx480-auth-proxy:
+        condition: service_healthy
     environment:
       LS_LLAMA_SERVER_BIN: /opt/llama.cpp/build-ls/bin/llama-server
       LLAMA_SRC: /opt/llama.cpp

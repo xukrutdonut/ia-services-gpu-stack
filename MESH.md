@@ -124,3 +124,16 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   Medido en V100: prosa 80,4 tok/s (aceptación 32,5 %), predecible 165,8 tok/s (84,6 %),
   código 78,9 tok/s (14,3 %); prefill 796-849 tok/s. NInfer sigue ganando (98,4 / 207,7 / 156,6
   tok/s y prefill 1942-1998), así que se queda en producción.
+
+- **Enrutado `model: auto` (2026-12-25)**: `neuralsplice-auto` (:18096, Python stdlib) se sienta entre
+  `neuralsplice-front` (:18092) y el door (:18093). Añade el id `auto` a `/v1/models` y, en
+  `/v1/chat/completions` y `/v1/completions`, reescribe `model: "auto"` eligiendo motor por tamaño
+  estimado del prompt+`tools` (chars/4) y peticiones en vuelo: tareas cortas sin tools (pt<=64,
+  mt<=32) -> LFM2.5-350M; prompt grande (>16k tok) -> primer motor con contexto y hueco (V100,
+  RX480, Arc); general -> V100 `qwen4-35b-a3b` si hay <2 en vuelo, luego RX480 `qwen3-4b-rx480`
+  (<3), luego Arc `Qwen3-4B-64k-int4-ov` (<4). Cabecera `X-NeuralSplice-Route: <motor> (<modelo>)
+  <motivo>`. Los ids explícitos pasan igual al door.
+- **Hermes Agent conectado**: proveedor `neuralsplice` (api `http://127.0.0.1:18092/v1`) y alias
+  `auto` en el perfil `default` y en `localai` (`hermes config set ...`); probado con
+  `hermes -p localai -m auto -z "..."` (respuesta OK y tool-call `date +%Y` correctos; el router
+  manda los prompts del agente, ~7k tok, a V100).
