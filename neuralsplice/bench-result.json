@@ -1,0 +1,66 @@
+{
+  "results": {
+    "V100 ninfer": {
+      "directo": {
+        "ttft_s": 0.096,
+        "total_s": 1.637,
+        "tok_s": 26.57,
+        "tokens": 44
+      },
+      "neuralsplice": {
+        "ttft_s": 0.097,
+        "total_s": 1.741,
+        "tok_s": 25.34,
+        "tokens": 44
+      },
+      "overhead_total_s": 0.104,
+      "overhead_ttft_s": 0.002,
+      "texto_igual": true,
+      "junk_directo": 0,
+      "junk_gateway": 0,
+      "texto": "\n\nEl cielo es azul porque la luz del sol se dispersa al pasar por la atmósfera. Los colore"
+    },
+    "RX480 llama.cpp": {
+      "directo": {
+        "ttft_s": 0.023,
+        "total_s": 2.41,
+        "tok_s": 39.84,
+        "tokens": 96
+      },
+      "neuralsplice": {
+        "ttft_s": 0.025,
+        "total_s": 2.382,
+        "tok_s": 40.31,
+        "tokens": 96
+      },
+      "overhead_total_s": -0.028,
+      "overhead_ttft_s": 0.002,
+      "texto_igual": true,
+      "junk_directo": 0,
+      "junk_gateway": 0,
+      "texto": "  \nEl cielo parece azul porque la luz del sol se dispersa más en las longitudes de onda má"
+    },
+    "Arc iGPU OVMS": {
+      "directo": {
+        "ttft_s": 0.228,
+        "total_s": 7.493,
+        "tok_s": 12.55,
+        "tokens": 94
+      },
+      "neuralsplice": {
+        "ttft_s": 0.272,
+        "total_s": 7.907,
+        "tok_s": 11.89,
+        "tokens": 94
+      },
+      "overhead_total_s": 0.414,
+      "overhead_ttft_s": 0.044,
+      "texto_igual": true,
+      "junk_directo": 93,
+      "junk_gateway": 93,
+      "texto": " El cielo parece azul porque la luz del sol, que es blanca, se descompone en colores cuand"
+    }
+  },
+  "auto_ok": false,
+  "auto_error": "HTTPError: HTTP Error 404: Not Found"
+}

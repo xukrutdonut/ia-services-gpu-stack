@@ -61,3 +61,38 @@ Para aplicar cambios al preset: `./ninfer/ninfer-router.sh restart`.
 La [migración](docs/retirada-openwebui-litellm.md) explica la retirada de
 contenedores, datos y clientes externos. Las mediciones y procedimientos previos
 se preservan en el [archivo histórico no operativo](docs/history/inference-before-hermes.md).
+
+## NeuralSplice (front door unificado, `:18092`)
+
+`neuralsplice` sirve un único endpoint OpenAI-compatible en loopback `:18092`
+con los tres motores del host bajo el mismo puerto y enrutado **por id de
+modelo**. En este modo es un proxy HTTP (`engine-door mode=http-proxy`): no
+acepta `model: auto` ni decode gestionado; cada petición va al motor cuyo
+`/v1/models` publica ese id.
+
+| Modelo pedido a `:18092` | Motor real |
+|---|---|
+| `qwen4-35b-a3b` (y el resto de ids de ninfer) | V100 ninfer `:8090` |
+| `qwen3-4b-rx480` | RX480 llama.cpp `:8081` vía `rx480-auth-proxy` `:18082` |
+| `Qwen3-4B-64k-int4-ov` | Arc iGPU OVMS `:8006` |
+
+- El `llama-server` de la RX480 exige `--api-key`, y el descubrimiento de
+  NeuralSplice no manda `Authorization`; por eso `rx480-auth-proxy`
+  (`nginx:alpine`, `neuralsplice/nginx-rx480.conf.template`) inyecta el Bearer
+  desde `RX480_API_KEY` del `.env`.
+- OVMS se añade a mano (`neuralsplice/ovms-engines.json` + `ovms-modes.json`):
+  el bench automático de NeuralSplice siempre mide `models[0]` y en OVMS ese es
+  `ocr-db-detect`, no el LLM. El coste medido de `Qwen3-4B-64k-int4-ov`
+  (512/2048 tokens, 2026-12-25) está en ese JSON.
+- El front door solo implementa `/v1/completions` y `/v1/chat/completions`
+  (más `/v1/models`): los embeddings de la NPU `:8012` no pasan por aquí.
+- En este modo es **routing puro** (`engine-door mode=http-proxy`,
+  `acceleration=false`): el trial de `splice up` no acepta decode gestionado
+  porque los pesos los sirven motores ajenos al contenedor. Para aceleración
+  real hay que servir un GGUF con `splice up MODEL.gguf` en la misma máquina.
+- Estado y ruta renderizada: `./neuralsplice/state/` (volumen del contenedor
+  en `/var/lib/neuralsplice`). `bench_gateway.py` mide directo vs `:18092`.
+- El build de `neuralsplice` usa como contexto el checkout
+  `/home/arkantu/workspace/neuralsplice` (repo `joshuaswarren/neuralsplice`), con
+  el Dockerfile en `neuralsplice/Dockerfile`.
+- Resultados del benchmark del 2026-12-25: [neuralsplice/BENCHMARK.md](neuralsplice/BENCHMARK.md).

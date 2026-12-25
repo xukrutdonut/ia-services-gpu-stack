@@ -8,3 +8,4 @@ __pycache__/
 ia-gpu-intel-openvino/npu-drivers/
 lm-chat/data/
 npu-drivers/
+neuralsplice/state/

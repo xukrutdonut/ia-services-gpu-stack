@@ -312,3 +312,70 @@ services:
         bind:
           create_host_path: false
     command: ["/opt/ninfer/ninfer-serve", "--models-dir", "/models", "--models-max", "1", "--unload-idle-seconds", "120", "--max-context", "65536", "--fit-context", "16384", "--auto-host-cache", "--host", "0.0.0.0", "--port", "8090", "--api-key", "ninfer"]
+
+  # ==========================================
+  # NEURALSPLICE (front door OpenAI unificado, loopback :18092)
+  # `splice up` descubre y mide los motores del host y sirve un único
+  # endpoint OpenAI-compatible que enruta por id de modelo:
+  #   - V100 ninfer :8090      -> qwen4-35b-a3b (y el resto de /v1/models)
+  #   - RX480 :18082 (proxy)   -> qwen3-4b-rx480
+  #   - Arc iGPU OVMS :8006    -> Qwen3-4B-64k-int4-ov (via ovms-engines.json)
+  # El front door de NeuralSplice solo habla /v1/completions y
+  # /v1/chat/completions: los embeddings de la NPU (:8012) no pasan por aquí.
+  # ==========================================
+  rx480-auth-proxy:
+    image: nginx:alpine
+    container_name: rx480-auth-proxy
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - RX480_API_KEY=${RX480_API_KEY:?define RX480_API_KEY en .env}
+    volumes:
+      - ./neuralsplice/nginx-rx480.conf.template:/etc/nginx/templates/default.conf.template:ro
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum
+
+  neuralsplice:
+    build:
+      context: /home/arkantu/workspace/neuralsplice
+      dockerfile: /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/Dockerfile
+    image: neuralsplice:local
+    container_name: neuralsplice
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - rx480-auth-proxy
+    environment:
+      LS_LLAMA_SERVER_BIN: /opt/llama.cpp/build-ls/bin/llama-server
+      LLAMA_SRC: /opt/llama.cpp
+      LLAMA_BUILD: /opt/llama.cpp/build-ls
+      SPLICE_STATE_DIR: /var/lib/neuralsplice
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./neuralsplice/state:/var/lib/neuralsplice
+      - ./neuralsplice/ovms-engines.json:/etc/neuralsplice/ovms-engines.json:ro
+      - ./neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
+    command:
+      - up
+      - --endpoints
+      - http://127.0.0.1:8090,http://127.0.0.1:18082
+      - --engines
+      - /etc/neuralsplice/ovms-engines.json
+      - --modes
+      - /etc/neuralsplice/ovms-modes.json
+      - --out
+      - /var/lib/neuralsplice/route
+      - --state
+      - /var/lib/neuralsplice/topology.json
+      - --lengths
+      - "512,2048"
+      - --port
+      - "18092"
+      - --bind
+      - 127.0.0.1
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum

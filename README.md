@@ -12,6 +12,8 @@ dispositivos del host y un inicializador con condición de finalización.
 | `hermes-agent-init` | — | Inicializa el agente y submódulos antes de la UI |
 | `ia-gpu-intel-openvino` | 8006 | OVMS: chat y embeddings compatibles OpenAI, `/v1/models` |
 | `ninfer-server` | 8090 | Router NInfer en la V100; arranca con el contenedor `ninfer-serve` |
+| `neuralsplice` | 18092, loopback | Front door OpenAI unificado sobre V100 + RX480 + Arc OVMS (routing por id de modelo) |
+| `rx480-auth-proxy` | 18082, loopback | nginx que inyecta la API key del llama-server de la RX480 para NeuralSplice |
 | `open-terminal` | 8003 | API REST de herramientas, no MCP |
 | `searxng` | 8085 | Buscador compartido |
 | `searxng-mcp` | 8092 | Adaptador MCP de búsqueda (SSE) |
