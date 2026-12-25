@@ -117,3 +117,10 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   NInfer sigue como motor de producción de `qwen4-35b-a3b`; NeuralSplice queda como
   compositor/enrutador. Detalle y scripts:
   [neuralsplice-strata-v100-bench](https://github.com/xukrutdonut/neuralsplice-strata-v100-bench).
+- **Ronda 2 (mismo día): DFlash2 sí funciona en sm_70 con el backport de PR #9752** de Strata
+  (gate sm_75 relajado a sm_70, fixes Volta, prefill cublasLt con `STRATA_BW_Q4_CUBLASLT=1
+  STRATA_Q4_TC_MODE=4 STRATA_Q4_MOE_TC_MODE=4`; pack DF2P `qwen4-dflash2.q4_0-selq4.pack` de
+  222,7 MB generado con `dflash2_pack.py`; el `MTP.strata` de Strata es pack STRATA, no DF2P).
+  Medido en V100: prosa 80,4 tok/s (aceptación 32,5 %), predecible 165,8 tok/s (84,6 %),
+  código 78,9 tok/s (14,3 %); prefill 796-849 tok/s. NInfer sigue ganando (98,4 / 207,7 / 156,6
+  tok/s y prefill 1942-1998), así que se queda en producción.
