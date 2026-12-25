@@ -137,3 +137,11 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   `auto` en el perfil `default` y en `localai` (`hermes config set ...`); probado con
   `hermes -p localai -m auto -z "..."` (respuesta OK y tool-call `date +%Y` correctos; el router
   manda los prompts del agente, ~7k tok, a V100).
+
+- **Multi-dispositivo llama.cpp (experimento 2026-12-25)**: llama.cpp master `26d4e03` compilado con
+  CUDA (sm_70) + Vulkan reparte por capas un mismo GGUF entre V100+RX480+Arc en un proceso
+  (`-sm layer -dev CUDA0,Vulkan1,Vulkan0 -ts 84,11,5`). Funciona pero es lento: Qwen4-35B-A3B
+  Q4_K_M 26,2 tok/s decode vs 175,5 tok/s en NInfer V100 y 78,2 tok/s en llama.cpp solo V100;
+  DFlash2 en 3 dispositivos baja a 20,0 tok/s (en V100 sola sube 78,2→90,5). Flash Attention se
+  desactiva en split multi-backend. Sirve para capacidad, no para velocidad. Repo:
+  `xukrutdonut/llama-cpp-multidevice-bench`. Binario en `~/workspace/llama.cpp-multi/build-multi/bin`.
