@@ -232,4 +232,8 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   con tools simultaneas -> `v100` + `rx480 tools-spill`. `splice doctor`: ready true, 4/4 motores.
   Pendiente: los perfiles Hermes `default` y `localai` siguen llamando directo a `:8090`
   (`qwen4-35b-a3b`); apuntarlos a `:18092` con `model: auto` canalizaria todo el trafico por
-  el router.
+  el router. **Resuelto (26-dic-2026)**: los tres perfiles (`default`, `localai`, `zotero`)
+  tienen `model.default: auto`, proveedor `neuralsplice`, `base_url http://127.0.0.1:18092/v1`
+  y `context_length 800000` (backups `config.yaml.bak-*`); verificado con `hermes -p localai -m auto
+  -z` y `hermes -z` (ambos responden y el router enruta `model=auto`). Los alias `qwen4` /
+  `rx480-4b` siguen disponibles para seleccion directa.
