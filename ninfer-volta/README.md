@@ -1,4 +1,4 @@
-# ninfer-volta en producción (V100 :8090) — DFlash2 K=7 + KV INT4 (1M)
+# ninfer-volta en producción (V100 :8090) — DFlash2 K=7 + KV FP8 (contexto 800k)
 
 Motor servido en `:8090`: **`drcain1/ninfer-volta`** (rama `volta`, commit `cf03234`,
 binario compilado con CUDA 12.8 sm_70 en `~/workspace/ninfer-volta/build/v100-release`),
@@ -20,24 +20,37 @@ docker run -d --name ninfer-volta --restart unless-stopped \
   -v /mnt/data/modelos/ninfer/qwen4-unbound-volta-v2:/models:ro \
   ninfer-volta:local /opt/ninfer/apps/ninfer-serve /models/qwen4_35b_a3b_unbound.ninfer \
   --host 0.0.0.0 --port 8090 --model-id qwen4-35b-a3b \
-  --max-context 1048576 --context-capacity auto \
-  --kv-dtype int4 --linear-state-dtype fp32 \
+  --max-context 800000 --context-capacity auto \
+  --kv-dtype fp8 --linear-state-dtype fp32 \
   --ple-placement auto --host-cache-capacity 0B --memory-headroom 512MiB \
   --prefill-chunk 8192 --max-concurrency 4 \
   --spec dflash2 --draft-tokens 7 --proposal-head optimized \
-  --cuda-graph --prefix-reuse --no-thinking \
+  --cuda-graph --prefix-reuse --checkpoint-interval 4096 --no-thinking \
   --vision --vision-memory-budget 1GiB --gpu-timing
 ```
 
 La imagen lleva `tzdata` y el contenedor `-e TZ=Europe/Madrid` para que los logs del motor vayan en hora local (los timestamps de `docker logs` los parsers de Conky los dan por locales).
 
-Verificado al arrancar: `context | device 9.08 GiB | KV ~1,497,965 tokens | ~1.4 x
-1048576-token contexts`; `speculative | dflash2 | draft window 7`; modelo
-`max_model_len: 1048576`; tool-calling (`finish_reason: tool_calls`) y chat OK.
+Verificado al arrancar: `context | device 9.08 GiB | KV ~873,949 tokens | ~1.1 x
+800000-token contexts`; `speculative | dflash2 | draft window 7`; `history on |
+checkpoint interval 4096 tokens`; modelo `max_model_len: 800000`; tool-calling
+(`finish_reason: tool_calls`) y chat OK.
 
-El `--kv-dtype int4` es la variante RHT+INT4 G32 con ~1,5M tokens de KV (por encima
-de 1M); FP8 daría ~786K. El modelo y las 4 vías (`--max-concurrency 4`) comparten ese
-KV. PLE (10,7 GiB) en RAM de host; VRAM de pesos ~20,5 GiB + runtime 10,4 GiB.
+`--kv-dtype fp8` da ~874k tokens de KV (cubre 800k y sobra) y decodifica ~30 % más
+rápido que la variante `int4` (~1,5M), que se descartó por velocidad. El modelo y las
+4 vías (`--max-concurrency 4`) comparten ese KV. PLE (10,7 GiB) en RAM de host; VRAM
+de pesos ~20,5 GiB + runtime 10,4 GiB.
+
+## Optimización para Hermes Agent
+- `--prefix-reuse` + `--checkpoint-interval 4096`: en turnos de agente que growing
+  historial, el prefijo se reutiliza (~99,8 % cache en la prueba de 10k tokens;
+  TTFT 44 ms vs 2,2 s en frío).
+- `--no-thinking`: llamadas a herramientas directas, sin gastar tokens en razonamiento.
+- Hermes (perfiles `default` y `localai`): `context_window`/`context_length` de
+  `qwen4-35b-a3b` y alias `auto` = 800000, para que el agente use la ventana real.
+- Auto router `:18092`: prompts con `tools` o >16k tokens SIEMPRE van a V100
+  (calidad 35B, ventana 800k); las peticiones ligeras sin tools se reparten entre
+  RX480 y Arc Qwen3-4B.
 
 ## Cambio respecto a la producción anterior
 

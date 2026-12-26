@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 ENGINES = [
-    {"name": "v100", "model": "qwen4-35b-a3b", "cap": 4, "soft": 1, "ctx": 262144},
+    {"name": "v100", "model": "qwen4-35b-a3b", "cap": 4, "soft": 1, "ctx": 800000},
     {"name": "rx480", "model": "qwen3-4b-rx480", "cap": 4, "soft": 3, "ctx": 98304},
     {"name": "arc", "model": "Qwen3-4B-64k-int4-ov", "cap": 8, "soft": 4, "ctx": 65536},
     {"name": "lfm", "model": "LFM2.5-350M-int8-ov", "cap": 8, "soft": 2, "ctx": 16384},
@@ -97,7 +97,12 @@ def choose(body: dict) -> tuple[str, str, str]:
             light.sort(key=lambda x: (0 if x["name"] == "rx480" else 1))
             e = light[n % len(light)]
             return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
-    # Prompt enorme: solo motores con contexto suficiente, en orden de prioridad
+    # Prompts de agente (con tools) o largos: SIEMPRE V100 (calidad 35B y contexto
+    # 800k); no se desvian a un 4B aunque V100 este ocupada (se encolan).
+    v100 = next((x for x in fits if x["name"] == "v100"), None)
+    if v100 and (has_tools or pt > 16000):
+        return v100["model"], "v100", f"{'tools' if has_tools else 'long-ctx'} pt={pt} mt={mt} load={load['v100']}"
+    # Prompt enorme que no cabe en V100: resto por contexto/hueco
     if pt > 16000:
         order = sorted(fits, key=lambda e: ENGINES.index(e))
         for e in order:

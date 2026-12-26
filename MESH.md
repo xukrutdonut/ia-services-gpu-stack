@@ -161,3 +161,11 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   largos siguen en V100 `qwen4-35b-a3b`. V100 con `soft=1`: con una petición suya en vuelo la
   siguiente se desvía a RX480/Arc según contexto. Verificado: 4 secuenciales → arc/rx480/arc/rx480;
   4 en paralelo → 2+2 arc/rx480.
+
+- **FP8 + 800k y optimización agente (26-dic-2026)**: `ninfer-volta` pasa a `--kv-dtype
+  fp8 --max-context 800000 --checkpoint-interval 4096` (KV ~873.949 tokens, ~1,1 × 800k;
+  max_model_len 800000). Descartado `int4` (~1,5M) porque costaba ~30 % de decode.
+  Hermes (`default` y `localai`): `context_length`/`context_window` de `qwen4-35b-a3b` y
+  alias `auto` a 800000. Auto router: con tools o >16k → siempre V100; ligeras sin tools
+  alternan RX480/Arc. Cron diario `actualizacion-diaria-ninfer-volta` actualizado a estos
+  flags.
