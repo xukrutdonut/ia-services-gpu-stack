@@ -113,34 +113,40 @@ def choose(body: dict) -> tuple[str, str, str]:
         alive = [e for e in fits if e["model"] in healthy]
         if alive:
             fits = alive
-    # Tareas ligeras sin herramientas: LFM2.5-350M en RX480 para las mas
-    # triviales; si esta ocupado, Qwen3-4B en RX480. Los prompts de agente (con
-    # tools) y los largos van a V100; si V100 ya tiene 1 peticion en vuelo, la
-    # siguiente se reparte segun contexto (soft=1).
+    lf = next((x for x in fits if x["name"] == "rx480-lfm"), None)
+    rx = next((x for x in fits if x["name"] == "rx480"), None)
+    v = next((x for x in fits if x["name"] == "v100"), None)
+
+    # 1) Triviales sin tools: LFM2.5-350M en RX480 (decode ~300 t/s); si esta
+    # lleno, Qwen3-4B en RX480.
     if not has_tools and pt <= 2048 and mt <= 512:
-        # Ligeras sin tools: LFM2.5-350M en RX480 (prefill ~3x la 4B, decode ~7x);
-        # si esta ocupado, Qwen3-4B en RX480.
-        for nm in ("rx480-lfm", "rx480"):
-            e = next((x for x in fits if x["name"] == nm and load[x["name"]] < x["soft"]), None)
-            if e:
+        for e in (lf, rx):
+            if e and load[e["name"]] < e["soft"]:
                 return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
-    # Prompts de agente (con tools) o largos: SIEMPRE V100 (calidad 35B y contexto
-    # 800k); no se desvian a un 4B aunque V100 este ocupada (se encolan).
-    v100 = next((x for x in fits if x["name"] == "v100"), None)
-    if v100 and (has_tools or pt > 16000):
-        return v100["model"], "v100", f"{'tools' if has_tools else 'long-ctx'} pt={pt} mt={mt} load={load['v100']}"
-    # Prompt enorme que no cabe en V100: resto por contexto/hueco
-    if pt > 16000:
-        order = sorted(fits, key=lambda e: ENGINES.index(e))
-        for e in order:
-            if load[e["name"]] < e["soft"]:
-                return e["model"], e["name"], f"long-ctx pt={pt}"
-        e = order[0]
-        return e["model"], e["name"], f"long-ctx pt={pt} (queued)"
-    # General: V100 primero (soft=1), luego RX480 (4B), luego LFM2.5 en RX480
-    for e in fits:
-        if load[e["name"]] < e["soft"]:
-            return e["model"], e["name"], f"pt={pt} mt={mt} load={load[e['name']]}"
+
+    # 2) Prompts de agente (con tools) o muy largos: V100 de preferencia. Si la
+    # V100 ya tiene una peticion en vuelo (soft=1), las peticiones con tools
+    # cortas se desvian al Qwen3-4B de la RX480 para no encolar agentes.
+    if has_tools or pt > 16000:
+        if v and load["v100"] < v["soft"]:
+            return v["model"], "v100", f"{'tools' if has_tools else 'long-ctx'} pt={pt} mt={mt} load={load['v100']}"
+        if has_tools and rx and pt + mt + 512 <= 16000 and load["rx480"] < rx["soft"]:
+            return rx["model"], "rx480", f"tools-spill pt={pt} mt={mt} load={load['rx480']}"
+        if v:
+            return v["model"], "v100", f"{'tools' if has_tools else 'long-ctx'} pt={pt} mt={mt} load={load['v100']} (queued)"
+        if rx and load["rx480"] < rx["soft"]:
+            return rx["model"], "rx480", f"long-ctx pt={pt} mt={mt} load={load['rx480']}"
+        e = fits[0]
+        return e["model"], e["name"], f"long-ctx pt={pt} (queued on {e['name']})"
+
+    # 3) Sin tools y tamano medio (<=16k): RX480 (Qwen3-4B) primero para descargar
+    # la V100; la V100 solo actua de desbordamiento.
+    if rx and load["rx480"] < rx["soft"]:
+        return rx["model"], "rx480", f"medium pt={pt} mt={mt} load={load['rx480']}"
+    if v and load["v100"] < v["soft"]:
+        return v["model"], "v100", f"medium-spill pt={pt} mt={mt} load={load['v100']}"
+    if rx:
+        return rx["model"], "rx480", f"medium pt={pt} mt={mt} load={load['rx480']} (queued)"
     # todos cargados: usa el primero que quepa (cola)
     e = fits[0]
     return e["model"], e["name"], f"pt={pt} (queued on {e['name']})"

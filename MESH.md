@@ -218,3 +218,18 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   la ve) pero `nvidia-smi` responde `No devices found`; `ninfer-volta` lleva parado
   desde ~11:20 y `ninfer-serve` quedó defunct, así que `qwen4-35b-a3b` no se sirve.
   Con la Arc también fuera, el único LLM activo es la RX480 (`:8081`/`:8083`).
+
+- **LFM2.5 en el bench y rebalanceo de `auto` (26-dic-2026)**: el LFM de la RX480 (`:8083`,
+  `lfm2.5-350m-rx480`) pasa a ser endpoint medido de NeuralSplice (`--endpoints` incluye `:8083`)
+  y sale de `extra-engines.json` (que queda solo con `npu-embed`). Bench `discover --bench`: prefill
+  0,32 ms/tok (~3.100 tok/s), decode 3,28 ms/tok (~305 tok/s); modos renderizados para los tres
+  endpoints (`engine-127.0.0.1-8090`, `llamacpp-127.0.0.1-18082`, `llamacpp-127.0.0.1-8083`).
+  `auto_router.py` reordena prioridades para descargar la V100: sin tools <=16k -> RX480
+  `qwen3-4b-rx480` (V100 solo desborde); con tools -> V100 y, si la V100 ya tiene una peticion
+  en vuelo, los prompts cortos (`pt+mt+512<=16000`) se desvian a la RX480 (`tools-spill`); >16k
+  sigue yendo a V100 con desborde a RX480. Verificado por `:18092` (model `auto`): trivial ->
+  `rx480-lfm` (0,1 s), 3k tok sin tools -> `rx480` (6,5 s), tools -> `v100`, y dos peticiones
+  con tools simultaneas -> `v100` + `rx480 tools-spill`. `splice doctor`: ready true, 4/4 motores.
+  Pendiente: los perfiles Hermes `default` y `localai` siguen llamando directo a `:8090`
+  (`qwen4-35b-a3b`); apuntarlos a `:18092` con `model: auto` canalizaria todo el trafico por
+  el router.

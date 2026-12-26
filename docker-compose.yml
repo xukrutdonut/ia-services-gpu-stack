@@ -402,7 +402,7 @@ services:
     command:
       - up
       - --endpoints
-      - http://127.0.0.1:8090,http://127.0.0.1:18082
+      - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083
       - --engines
       - /etc/neuralsplice/extra-engines.json
       - --modes

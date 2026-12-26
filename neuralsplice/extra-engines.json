@@ -3,10 +3,5 @@
     "url": "http://127.0.0.1:8012",
     "model": "qwen3-embedding-0.6b-int4-ov",
     "family": "openai"
-  },
-  "lfm2.5-350m-rx480": {
-    "url": "http://127.0.0.1:8083",
-    "model": "lfm2.5-350m-rx480",
-    "family": "openai"
   }
 }
