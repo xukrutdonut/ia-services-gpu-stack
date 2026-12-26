@@ -8,6 +8,12 @@
     "decode_s": [0.08169187241475422, 7.57841437149218e-06],
     "basis": "measured"
   },
+  "ovms-qwen17": {
+    "url": "http://127.0.0.1:8006",
+    "model": "Qwen3-1.7B-int4-ov",
+    "family": "ovms",
+    "default_body_fields": {"chat_template_kwargs": {"enable_thinking": false}}
+  },
   "lfm-arc": {
     "url": "http://127.0.0.1:8006",
     "model": "LFM2.5-350M-int8-ov",

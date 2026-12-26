@@ -8,7 +8,7 @@ la requiere. Hermes usa la configuración de su home: [integración](hermes-webu
 
 | Proveedor | Base desde el host | Modelos publicados por `/v1/models` |
 |---|---|---|
-| OVMS del stack (iGPU Arc) | `http://127.0.0.1:8006/v1` | `Qwen3B-4B-int4-ov` (LLM, ctx 40960), `LFM2.5-350M-int8-ov`, `ocr-db-detect`, `ocr-parseq-rec` |
+| OVMS del stack (iGPU Arc) | `http://127.0.0.1:8006/v1` | `Qwen3-4B-64k-int4-ov`, `Qwen3-1.7B-int4-ov` (LLM, ctx 32768), `LFM2.5-350M-int8-ov`, `ocr-db-detect`, `ocr-parseq-rec` |
 | RX480 llama.cpp Vulkan | `http://127.0.0.1:8081/v1` | `qwen3-4b-rx480` (Qwen3-4B-Instruct-2507 Q4_K_M, 4 slots, ctx 98304 unificado) |
 | ninfer (V100, en el stack) | `http://127.0.0.1:8090/v1` | IDs configurados en `ninfer/ninfer-router.ini` |
 | Hailo externo | `http://192.168.0.80:8089/v1` | `ocr-hailo-8l`, `clip-resnet-50x4-hailo` |
@@ -73,6 +73,7 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
 | `qwen4-35b-a3b` (y el resto de ids de ninfer) | V100 ninfer `:8090` |
 | `qwen3-4b-rx480` | RX480 llama.cpp `:8081` vía `rx480-auth-proxy` `:18082` |
 | `Qwen3-4B-64k-int4-ov` | Arc iGPU OVMS `:8006` (con `enable_thinking: false` por defecto) |
+| `Qwen3-1.7B-int4-ov` | Arc iGPU OVMS `:8006` (con `enable_thinking: false` por defecto; ~2× la 4B) |
 | `LFM2.5-350M-int8-ov` | Arc iGPU OVMS `:8006` (modelo rápido, ~70 tok/s) |
 | `qwen3-embedding-0.6b-int4-ov` | NPU Intel `:8012` (solo `/v1/embeddings`) |
 
@@ -179,3 +180,24 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   (`qwen3-4b-rx480`) o Arc; con tools o >16k sigue en V100. `qwen3-4b-rx480` queda para
   delegación y resto. Verificado por `:18092` con cabecera
   `X-NeuralSplice-Route: rx480-17 (qwen3-1.7b-rx480) light ...` (~0,7 s respuestas cortas).
+
+- **Optimización OVMS/Arc y Qwen3-1.7B (26-dic-2026)**: añadido `OpenVINO/Qwen3-1.7B-int4-ov`
+  como wrapper mediapipe (`chat_template.jinja` + `graph.pbtxt` clonado de la 4B:
+  `PERFORMANCE_HINT=LATENCY`, `dynamic_split_fuse=true`, `max_num_seqs=8`, `cache_size=0`,
+  `enable_prefix_caching=true`, `tool_parser=hermes3`, `reasoning_parser=qwen3`, `device=GPU`),
+  registrado en `servables.json` (`mediapipe_config_list`) y en `extra-engines.json`
+  (`ovms-qwen17`, con `enable_thinking=false` por defecto). Medido directo `:8006`:
+  1.7B **29,0 tok/s decode / 947 tok/s prefill** (660 tok, 0,70 s), conc4 82,9 / conc8 162,1
+  tok/s agg; 4B 13,2 / 881 tok/s, conc4 44,7 / conc8 92,1 (una corrida anterior dio 16,3 y
+  995; la iGPU compartida varía ±20 %). Barrido: `PERFORMANCE_HINT=THROUGHPUT` **crashea**
+  OVMS con prompts largos y se revirtió a LATENCY; `max_num_seqs=8` en Qwen queda estable
+  pero sin mejora medible; `max_num_batched_tokens=4096` en Qwen **baja el decode**
+  (~22 vs 29 tok/s en la 1.7B, 10,4 vs 13,2 en la 4B) y se dejó solo en LFM.
+  **LFM2.5-350M**: su crash con prompts >~500 tok se corrige con
+  `max_num_batched_tokens=4096` (y `max_num_seqs=4`, `cache_size=1`); desde entonces
+  prompt de 1152 tok a 3816-5273 tok/s, decode 77-82 tok/s, conc8 hasta 278-300 tok/s agg,
+  0 reinicios en el bench. `auto` añade `arc-17` (`Qwen3-1.7B-int4-ov`, cap 8, soft 4,
+  ctx 32768) tras `rx480-17` y `rx480` en las ligeras sin tools; con 8 ligeras simultáneas
+  el reparto observado fue rx480-17×3, rx480×3, arc-17×2 (pared 2,58 s) y por `:18092`
+  la 1.7B del Arc responde en 0,15 s. Bench reproducible y resultados:
+  `/home/arkantu/workspace/ovms-bench/` y repo `xukrutdonut/ovms-arc-bench`.
