@@ -169,3 +169,13 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   alias `auto` a 800000. Auto router: con tools o >16k → siempre V100; ligeras sin tools
   alternan RX480/Arc. Cron diario `actualizacion-diaria-ninfer-volta` actualizado a estos
   flags.
+
+- **Qwen3-1.7B en RX480 para el `auto` (26-dic-2026)**: segundo llama-server Vulkan en
+  `:8083` (`rx480-qwen17.service` de usuario, `qwen3-1.7b-rx480`, Qwen3-1.7B-Q4_K_M,
+  ctx 16384, 4 slots, KV q4_0, `--reasoning-budget 0`) conviviendo con la 4B en `:8081`
+  (VRAM 8,36/8,59 GB, va justo). Registrado en `extra-engines.json` (openai/8083) y
+  descubierto por el door. `auto` manda las ligeras sin tools (pt<=2048, mt<=512) a la
+  1.7B (~91 tok/s decode, 597 tok/s prefill; ~2× la 4B) y si está ocupada cae a la 4B
+  (`qwen3-4b-rx480`) o Arc; con tools o >16k sigue en V100. `qwen3-4b-rx480` queda para
+  delegación y resto. Verificado por `:18092` con cabecera
+  `X-NeuralSplice-Route: rx480-17 (qwen3-1.7b-rx480) light ...` (~0,7 s respuestas cortas).

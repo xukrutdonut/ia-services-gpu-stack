@@ -28,6 +28,7 @@ ENGINES = [
     {"name": "rx480", "model": "qwen3-4b-rx480", "cap": 4, "soft": 3, "ctx": 98304},
     {"name": "arc", "model": "Qwen3-4B-64k-int4-ov", "cap": 8, "soft": 4, "ctx": 65536},
     {"name": "lfm", "model": "LFM2.5-350M-int8-ov", "cap": 8, "soft": 2, "ctx": 16384},
+    {"name": "rx480-17", "model": "qwen3-1.7b-rx480", "cap": 4, "soft": 3, "ctx": 16384},
 ]
 BY_MODEL = {e["model"]: e for e in ENGINES}
 AUTO_MODEL = "auto"
@@ -88,15 +89,12 @@ def choose(body: dict) -> tuple[str, str, str]:
             e = next((x for x in fits if x["name"] == "lfm"), None)
             if e:
                 return e["model"], e["name"], f"short-task pt={pt} mt={mt}"
-        light = [x for x in fits if x["name"] in ("rx480", "arc") and load[x["name"]] < x["soft"]]
-        if light:
-            global _rr
-            with _rr_lock:
-                _rr += 1
-                n = _rr
-            light.sort(key=lambda x: (0 if x["name"] == "rx480" else 1))
-            e = light[n % len(light)]
-            return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
+        # Ligeras sin tools: Qwen3-1.7B en RX480 (rapida: ~2x la 4B); si esta ocupada,
+        # Qwen3-4B en RX480 y luego Arc Qwen3-4B. La 4B queda para el resto.
+        for nm in ("rx480-17", "rx480", "arc"):
+            e = next((x for x in fits if x["name"] == nm and load[x["name"]] < x["soft"]), None)
+            if e:
+                return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
     # Prompts de agente (con tools) o largos: SIEMPRE V100 (calidad 35B y contexto
     # 800k); no se desvian a un 4B aunque V100 este ocupada (se encolan).
     v100 = next((x for x in fits if x["name"] == "v100"), None)
