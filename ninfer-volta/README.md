@@ -15,7 +15,7 @@ a través del symlink `/home/arkantu/modelos-local/ninfer-volta/current`). Polí
 
 ```bash
 docker run -d --name ninfer-volta --restart unless-stopped \
-  --gpus all --network host --ulimit memlock=-1 --security-opt seccomp=unconfined \
+  --gpus all --network host -e TZ=Europe/Madrid --ulimit memlock=-1 --security-opt seccomp=unconfined \
   -v /home/arkantu/modelos-local/ninfer-volta/current:/opt/ninfer:ro \
   -v /mnt/data/modelos/ninfer/qwen4-unbound-volta-v2:/models:ro \
   ninfer-volta:local /opt/ninfer/apps/ninfer-serve /models/qwen4_35b_a3b_unbound.ninfer \
@@ -28,6 +28,8 @@ docker run -d --name ninfer-volta --restart unless-stopped \
   --cuda-graph --prefix-reuse --no-thinking \
   --vision --vision-memory-budget 1GiB --gpu-timing
 ```
+
+La imagen lleva `tzdata` y el contenedor `-e TZ=Europe/Madrid` para que los logs del motor vayan en hora local (los timestamps de `docker logs` los parsers de Conky los dan por locales).
 
 Verificado al arrancar: `context | device 9.08 GiB | KV ~1,497,965 tokens | ~1.4 x
 1048576-token contexts`; `speculative | dflash2 | draft window 7`; modelo
