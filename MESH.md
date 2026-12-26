@@ -145,3 +145,12 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   DFlash2 en 3 dispositivos baja a 20,0 tok/s (en V100 sola sube 78,2→90,5). Flash Attention se
   desactiva en split multi-backend. Sirve para capacidad, no para velocidad. Repo:
   `xukrutdonut/llama-cpp-multidevice-bench`. Binario en `~/workspace/llama.cpp-multi/build-multi/bin`.
+
+- **Producción :8090 en ninfer-volta (26-dic-2026)**: la V100 sirve `qwen4-35b-a3b` con
+  `drcain1/ninfer-volta` (commit `cf03234`, build local sm_70) y el artefacto
+  `drcain/Qwen4-35B-A3B-Unbound-NInfer-V100`, contenedor `ninfer-volta` (`ninfer-volta:local`,
+  `--restart unless-stopped`), DFlash2 K=7, `--kv-dtype int4` y `--max-context 1048576`
+  (KV ~1.497.965 tokens, ~1,4 × 1M), chunk 8192, 4 vías. Sustituye a `ninfer-v100.service`
+  (NInfer-all 25.13, parado y deshabilitado); `mistral5-nano` ya no se sirve. Detalles y
+  rollback en `ninfer-volta/README.md`. Bench: 4.711 tok/s prefill 5k, 231,7 tok/s decode
+  código, 123,8 prosa.

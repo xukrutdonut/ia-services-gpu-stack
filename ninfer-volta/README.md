@@ -1,0 +1,54 @@
+# ninfer-volta en producción (V100 :8090) — DFlash2 K=7 + KV INT4 (1M)
+
+Motor servido en `:8090`: **`drcain1/ninfer-volta`** (rama `volta`, commit `cf03234`,
+binario compilado con CUDA 12.8 sm_70 en `~/workspace/ninfer-volta/build/v100-release`),
+modelo `qwen4-35b-a3b` (alias de `qwen4_35b_a3b_unbound.ninfer`,
+`drcain/Qwen4-35B-A3B-Unbound-NInfer-V100`, 31,86 GiB, texto+visión+MTP 1207+DFlash2).
+
+## Contenedor
+
+Imagen local `ninfer-volta:local` (Dockerfile en este directorio: base
+`nvidia/cuda:12.8.1-devel-ubuntu24.04` + libs de runtime; el binario y sus `.so` se
+montan read-only desde el build tree). Política `--restart unless-stopped` (arranca
+solo tras reboot). Comando de creación:
+
+```bash
+docker run -d --name ninfer-volta --restart unless-stopped \
+  --gpus all --network host --ulimit memlock=-1 --security-opt seccomp=unconfined \
+  -v /home/arkantu/workspace/ninfer-volta/build/v100-release:/opt/ninfer:ro \
+  -v /mnt/data/modelos/ninfer/qwen4-unbound-volta-v2:/models:ro \
+  ninfer-volta:local /opt/ninfer/apps/ninfer-serve /models/qwen4_35b_a3b_unbound.ninfer \
+  --host 0.0.0.0 --port 8090 --model-id qwen4-35b-a3b \
+  --max-context 1048576 --context-capacity auto \
+  --kv-dtype int4 --linear-state-dtype fp32 \
+  --ple-placement auto --host-cache-capacity 0B --memory-headroom 512MiB \
+  --prefill-chunk 8192 --max-concurrency 4 \
+  --spec dflash2 --draft-tokens 7 --proposal-head optimized \
+  --cuda-graph --prefix-reuse --no-thinking \
+  --vision --vision-memory-budget 1GiB --gpu-timing
+```
+
+Verificado al arrancar: `context | device 9.08 GiB | KV ~1,497,965 tokens | ~1.4 x
+1048576-token contexts`; `speculative | dflash2 | draft window 7`; modelo
+`max_model_len: 1048576`; tool-calling (`finish_reason: tool_calls`) y chat OK.
+
+El `--kv-dtype int4` es la variante RHT+INT4 G32 con ~1,5M tokens de KV (por encima
+de 1M); FP8 daría ~786K. El modelo y las 4 vías (`--max-concurrency 4`) comparten ese
+KV. PLE (10,7 GiB) en RAM de host; VRAM de pesos ~20,5 GiB + runtime 10,4 GiB.
+
+## Cambio respecto a la producción anterior
+
+- Antes: unidad de usuario `ninfer-v100.service` (NInfer-all `2026-12-25.13`, router con
+  `qwen4-35b-a3b` y `mistral5-nano`), ahora **parada y deshabilitada** (el archivo de la
+  unidad se conserva).
+- Consecuencia: `mistral5-nano` ya no se sirve en `:8090`; `qwen4-35b-a3b` sí (mismo id,
+  mismo puerto, sin api-key: Hermes y Neuralsplice no cambian).
+- El cron `actualizacion-diaria-ninfer-v100` queda en pausa para que no toque `:8090`.
+
+## Rollback
+
+```bash
+docker stop ninfer-volta && docker rm ninfer-volta
+systemctl --user enable --now ninfer-v100
+docker restart neuralsplice   # para que el front door redescubra :8090
+```
