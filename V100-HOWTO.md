@@ -147,6 +147,7 @@ modelo colgado: mirar `vmstat` primero.
 |---|---|---|
 | `no NVIDIA GPU found` / `Can't find an IRQ` + `header type 7f` | sin 12 V o riser sin alimentación | física, no software |
 | Xid 79 / tarjeta desaparece (~80 °C) | refrigeración insuficiente | `v100-fan/`; si repite en reposo, montaje/pasta |
+| Pi `sin telemetria` en bucle y GPU a 80–85 °C con decode a 1–4 tok/s | UFW bloquea `:9101` → el Pi cae al failsafe de 20 % | `ufw allow from 192.168.0.0/24 to any port 9101 proto tcp`; comprobar `curl :9101/temp` desde el Pi |
 | `artifact magic is not NInfer v2` | artefacto v3 con build v2-only | convertir con `upgrade_ninfer_v2_to_v3.py` o bajar el commit v2 |
 | `missing Use text/layers/...gate@` en 0,5 s | artefacto no encaja con el plan del build | probar CLI pelado; si repite, cambiar artefacto |
 | `entry length differs from directory` | `.ninfer` truncado | comparar tamaño real con HF y rebajar |
