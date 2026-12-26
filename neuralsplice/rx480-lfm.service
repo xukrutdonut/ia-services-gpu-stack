@@ -1,5 +1,5 @@
 [Unit]
-Description=llama.cpp Vulkan Qwen3-1.7B en RX480 (:8083, tareas ligeras del auto)
+Description=llama.cpp Vulkan LFM2.5-350M en RX480 (:8083, tareas ligeras del auto)
 After=network-online.target
 
 [Service]
@@ -10,8 +10,8 @@ UnsetEnvironment=VK_DRIVER_FILES VK_ICD_FILENAMES
 Environment=MESA_VK_DEVICE_SELECT=1002:67df!
 Environment=GGML_VK_VISIBLE_DEVICES=0
 ExecStart=/home/arkantu/llama.cpp-rx480/build/bin/llama-server \
-  --model /home/arkantu/modelos-local/rx480/Qwen3-1.7B-Q4_K_M.gguf \
-  --alias qwen3-1.7b-rx480 \
+  --model /home/arkantu/modelos-local/rx480/LFM2.5-350M-QAD-Q4_0.gguf \
+  --alias lfm2.5-350m-rx480 \
   --host 127.0.0.1 --port 8083 \
   --ctx-size 16384 --parallel 4 --kv-unified \
   -ngl 99 -fa on \

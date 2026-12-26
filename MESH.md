@@ -8,8 +8,8 @@ la requiere. Hermes usa la configuración de su home: [integración](hermes-webu
 
 | Proveedor | Base desde el host | Modelos publicados por `/v1/models` |
 |---|---|---|
-| OVMS del stack (iGPU Arc) | `http://127.0.0.1:8006/v1` | `Qwen3-4B-64k-int4-ov`, `Qwen3-1.7B-int4-ov` (LLM, ctx 32768), `LFM2.5-350M-int8-ov`, `ocr-db-detect`, `ocr-parseq-rec` |
 | RX480 llama.cpp Vulkan | `http://127.0.0.1:8081/v1` | `qwen3-4b-rx480` (Qwen3-4B-Instruct-2507 Q4_K_M, 4 slots, ctx 98304 unificado) |
+| RX480 llama.cpp Vulkan (LFM) | `http://127.0.0.1:8083/v1` | `lfm2.5-350m-rx480` (4 slots, ctx 16384) |
 | ninfer (V100, en el stack) | `http://127.0.0.1:8090/v1` | IDs configurados en `ninfer/ninfer-router.ini` |
 | Hailo externo | `http://192.168.0.80:8089/v1` | `ocr-hailo-8l`, `clip-resnet-50x4-hailo` |
 | NPU externa | `http://127.0.0.1:8012/v1` | `qwen3-embedding-0.6b-int4-ov` |
@@ -19,12 +19,11 @@ la requiere. Hermes usa la configuración de su home: [integración](hermes-webu
 | Motor | Modelo | n=1 | n=2 | n=4 | Límite útil |
 |---|---|---:|---:|---:|---|
 | RX480 `:8081` (`--parallel 4 --kv-unified`) | Qwen3-4B Q4_K_M | 46 tok/s | 69 tok/s (36/req) | 80-83 tok/s (22/req) | **4 subagentes** (n=8 no sube agregado: 82 tok/s, 11 tok/s/req) |
-| Arc iGPU `:8006` (OVMS, cont. batching dinámico) | Qwen3B-4B-int4-ov | 14,7 tok/s | 23,1 tok/s | 42,5 tok/s (10,6/req) | **4 concurrentes**; tool-calling OK (`finish_reason: tool_calls`) |
 | NPU `:8012` (estático 1×512, serializado) | qwen3-embedding-0.6b int4 | 0,70 s/texto | — | 4 en 2,65 s (0,66 s/texto) | 1 petición a la vez (cola) |
 
 Valores agregados = tokens de salida del lote / wall time del lote. Hermes (perfil
-`localai`) delega a la RX480 con `max_concurrent_children: 4`; la Arc queda como
-proveedor `arc-ovms` / alias `arc-4b` para tareas auxiliares y background. Regla:
+`localai`) delega a la RX480 con `max_concurrent_children: 4`; la iGPU Arc se
+liberó de los motores el 2026-12-26 (alias `rx480-4b` en `localai` => `qwen3-4b-rx480`). Regla:
 si cambia el número de slots del llama-server, ajustar `max_concurrent_children`
 al mismo valor.
 
@@ -32,10 +31,8 @@ El KV de la RX480 va unificado (`--kv-unified`): un pool de 98304 tokens compart
 por los 4 slots, 6,4/8,6 GiB de VRAM (~2,2 GiB libres). Sin `--kv-unified`, `-c` se
 divide entre slots (16384 cada uno) y los prompts largos de subagente fallan.
 
-OVMS responde sin autenticación. Desde el bridge Compose se alcanza por
-`http://ia-gpu-intel-openvino:8000/v1`; en clientes con red host, por la URL del
-host. No intercambiar índices NPU/OVMS: usan pooling diferente aunque el nombre
-del modelo coincida. CLIP es imagen-imagen, no embeddings de texto.
+La NPU (`:8012`) responde sin autenticación. No confundir su modelo de embeddings
+con CLIP (imagen-imagen). La iGPU Arc quedó libre de motores (ver más abajo).
 
 Comprobar siempre `/v1/models` **y** una generación real: el listado no prueba
 inferencia.
@@ -72,9 +69,7 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
 |---|---|
 | `qwen4-35b-a3b` (y el resto de ids de ninfer) | V100 ninfer `:8090` |
 | `qwen3-4b-rx480` | RX480 llama.cpp `:8081` vía `rx480-auth-proxy` `:18082` |
-| `Qwen3-4B-64k-int4-ov` | Arc iGPU OVMS `:8006` (con `enable_thinking: false` por defecto) |
-| `Qwen3-1.7B-int4-ov` | Arc iGPU OVMS `:8006` (con `enable_thinking: false` por defecto; ~2× la 4B) |
-| `LFM2.5-350M-int8-ov` | Arc iGPU OVMS `:8006` (modelo rápido, ~70 tok/s) |
+| `lfm2.5-350m-rx480` | RX480 llama.cpp `:8083` (modelo rápido) |
 | `qwen3-embedding-0.6b-int4-ov` | NPU Intel `:8012` (solo `/v1/embeddings`) |
 
 - El door nativo solo implementa `/v1/chat/completions`, `/v1/completions` y
@@ -93,10 +88,14 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   NeuralSplice no manda `Authorization`; por eso `rx480-auth-proxy`
   (`nginx:alpine`, `neuralsplice/nginx-rx480.conf.template`) inyecta el Bearer
   desde `RX480_API_KEY` del `.env`.
-- OVMS se añade a mano (`neuralsplice/extra-engines.json` + `ovms-modes.json`):
-  el bench automático de NeuralSplice siempre mide `models[0]` y en OVMS ese es
-  `ocr-db-detect`, no el LLM. El coste medido de `Qwen3-4B-64k-int4-ov`
-  (512/2048 tokens, 2026-12-25) está en ese JSON.
+- **Arc/OVMS retirada (2026-12-26)**: la iGPU se liberó de los motores de IA;
+  `ia-gpu-intel-openvino` está parado y ya no arranca con `docker compose up`
+  (`profiles: ["arc"]` en el compose; solo con
+  `docker compose --profile arc up -d ia-gpu-intel-openvino`). Se conservan sus
+  modelos y servables en `ia-gpu-intel-openvino/` por si se usan a mano (OCR).
+  `extra-engines.json` ya no incluye OVMS; el alias `arc-4b`/proveedor `arc-ovms`
+  se sustituyó por `rx480-4b`/`rx480` en `localai`, y la delegación de `zotero`
+  pasa a `qwen3-4b-rx480` (`:8081`).
 - En este modo es **routing puro** (`engine-door mode=http-proxy`,
   `acceleration=false`): el trial de `splice up` no acepta decode gestionado
   porque los pesos los sirven motores ajenos al contenedor. Para aceleración
@@ -129,11 +128,12 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
 - **Enrutado `model: auto` (2026-12-25)**: `neuralsplice-auto` (:18096, Python stdlib) se sienta entre
   `neuralsplice-front` (:18092) y el door (:18093). Añade el id `auto` a `/v1/models` y, en
   `/v1/chat/completions` y `/v1/completions`, reescribe `model: "auto"` eligiendo motor por tamaño
-  estimado del prompt+`tools` (chars/4) y peticiones en vuelo: tareas cortas sin tools (pt<=64,
-  mt<=32) -> LFM2.5-350M; prompt grande (>16k tok) -> primer motor con contexto y hueco (V100,
-  RX480, Arc); general -> V100 `qwen4-35b-a3b` si hay <2 en vuelo, luego RX480 `qwen3-4b-rx480`
-  (<3), luego Arc `Qwen3-4B-64k-int4-ov` (<4). Cabecera `X-NeuralSplice-Route: <motor> (<modelo>)
-  <motivo>`. Los ids explícitos pasan igual al door.
+  estimado del prompt+`tools` (chars/4) y peticiones en vuelo: ligeras sin tools (pt<=2048,
+  mt<=512) -> LFM2.5-350M en RX480 o `qwen3-4b-rx480`; prompt grande (>16k tok) -> primer motor
+  con contexto y hueco (V100, RX480); general -> V100 `qwen4-35b-a3b` (soft=1), luego RX480
+  `qwen3-4b-rx480` (soft=3), luego LFM2.5 de RX480. Sondea cada 5 s los modelos anunciados por
+  el door y no manda trabajo a un motor caído si queda otro sano que admita el prompt. Cabecera
+  `X-NeuralSplice-Route: <motor> (<modelo>) <motivo>`. Los ids explícitos pasan igual al door.
 - **Hermes Agent conectado**: proveedor `neuralsplice` (api `http://127.0.0.1:18092/v1`) y alias
   `auto` en el perfil `default` y en `localai` (`hermes config set ...`); probado con
   `hermes -p localai -m auto -z "..."` (respuesta OK y tool-call `date +%Y` correctos; el router
@@ -156,7 +156,7 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   rollback en `ninfer-volta/README.md`. Bench: 4.711 tok/s prefill 5k, 231,7 tok/s decode
   código, 123,8 prosa.
 
-- **Ajuste auto router (26-dic-2026)**: las peticiones `model: auto` ligeras (sin `tools`,
+- **Ajuste auto router (26-dic-2026, sustituido por la liberación de la Arc el mismo día)**: las peticiones `model: auto` ligeras (sin `tools`,
   pt<=2048, mt<=512) se reparten en alternancia entre **RX480** (`qwen3-4b-rx480`) y **Arc**
   (`Qwen3-4B-64k-int4-ov`), y las triviales (pt<=64, mt<=32) a LFM2.5; los prompts con tools o
   largos siguen en V100 `qwen4-35b-a3b`. V100 con `soft=1`: con una petición suya en vuelo la
@@ -201,3 +201,20 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   el reparto observado fue rx480-17×3, rx480×3, arc-17×2 (pared 2,58 s) y por `:18092`
   la 1.7B del Arc responde en 0,15 s. Bench reproducible y resultados:
   `/home/arkantu/workspace/ovms-bench/` y repo `xukrutdonut/ovms-arc-bench`.
+
+- **iGPU Arc liberada del servicio (26-dic-2026)**: a petición del usuario se saca la
+  Arc de los motores de IA y queda reservada para el enrutador/conductor (Neural
+  Conductor del NeuralSplice, que puede usar `--backend igpu` por OpenVINO). Hecho:
+  `docker compose stop ia-gpu-intel-openvino` + `profiles: ["arc"]` (no arranca con
+  `up`); `extra-engines.json` queda con `npu-embed` y `lfm2.5-350m-rx480` y
+  `ovms-modes.json` vacío; `auto_router.py` solo con `v100`, `rx480` y `rx480-lfm`,
+  más sondeo de salud (cache 5 s contra `/v1/models` del door) que desvía a la RX480
+  si la V100 no está anunciada; `localai` usa alias `rx480-4b`/proveedor `rx480` y
+  `zotero` delega en `qwen3-4b-rx480`. Verificado por `:18092`: ligera -> `rx480-lfm`,
+  con tools -> `rx480` (200 OK) mientras la V100 está caída. El door queda con 4
+  motores: `engine-127.0.0.1-8090` (V100), `llamacpp-127.0.0.1-18082` (RX480),
+  `npu-embed` y `lfm2.5-350m-rx480`; `/v1/models` ya no anuncia modelos de OVMS.
+  **Incidencia abierta (26-dic-2026)**: la V100 está en sysfs (`/proc/driver/nvidia`
+  la ve) pero `nvidia-smi` responde `No devices found`; `ninfer-volta` lleva parado
+  desde ~11:20 y `ninfer-serve` quedó defunct, así que `qwen4-35b-a3b` no se sirve.
+  Con la Arc también fuera, el único LLM activo es la RX480 (`:8081`/`:8083`).

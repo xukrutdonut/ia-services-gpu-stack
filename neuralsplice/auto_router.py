@@ -6,10 +6,10 @@ excepto /v1/embeddings que ya intercepta nginx (-> NPU :8012).
 
 Con model="auto" elige motor según:
   - tamaño estimado del prompt (chars/4, incluyendo tools/messages) y del contexto de cada motor
-  - peticiones en vuelo por motor (capacidades: v100 ninfer 4 slots, rx480 4, ovms 8, lfm 8)
-  - tareas triviales cortas -> LFM2.5-350M (Arc)
-Prioridad general: V100 (qwen4-35b-a3b) > RX480 (qwen3-4b-rx480) > Arc OVMS
-(Qwen3-4B-64k-int4-ov) > Arc LFM. Los modelos explícitos pasan sin tocar (solo se cuentan
+  - peticiones en vuelo por motor (capacidades: v100 ninfer 4 slots, rx480 4)
+  - tareas triviales cortas -> LFM2.5-350M (RX480)
+Prioridad general: V100 (qwen4-35b-a3b) > RX480 (qwen3-4b-rx480) > LFM2.5-350M (RX480).
+La iGPU Arc (OVMS) quedó liberada el 2026-12-26 y ya no es motor. Los modelos explícitos pasan sin tocar (solo se cuentan
 para la carga). Añade la cabecera X-NeuralSplice-Route: <motor> (<modelo>) <motivo>.
 """
 from __future__ import annotations
@@ -26,18 +26,43 @@ from urllib.parse import urlsplit
 ENGINES = [
     {"name": "v100", "model": "qwen4-35b-a3b", "cap": 4, "soft": 1, "ctx": 800000},
     {"name": "rx480", "model": "qwen3-4b-rx480", "cap": 4, "soft": 3, "ctx": 98304},
-    {"name": "arc", "model": "Qwen3-4B-64k-int4-ov", "cap": 8, "soft": 4, "ctx": 65536},
-    {"name": "lfm", "model": "LFM2.5-350M-int8-ov", "cap": 8, "soft": 2, "ctx": 16384},
-    {"name": "rx480-17", "model": "qwen3-1.7b-rx480", "cap": 4, "soft": 3, "ctx": 16384},
-    {"name": "arc-17", "model": "Qwen3-1.7B-int4-ov", "cap": 8, "soft": 4, "ctx": 32768},
+    {"name": "rx480-lfm", "model": "lfm2.5-350m-rx480", "cap": 4, "soft": 3, "ctx": 16384},
 ]
 BY_MODEL = {e["model"]: e for e in ENGINES}
 AUTO_MODEL = "auto"
+DOOR = ("127.0.0.1", 18093)
+
+_health_lock = threading.Lock()
+_health = {"at": 0.0, "models": None}   # None = sin dato todavia (se asume sano)
+
+
+def _healthy_models(ttl: float = 5.0) -> set[str] | None:
+    """Modelos que el door sirve ahora mismo (sondea /v1/models con cache TTL)."""
+    now = time.monotonic()
+    with _health_lock:
+        if _health["models"] is not None and now - _health["at"] < ttl:
+            return _health["models"]
+    ids = None
+    try:
+        conn = http.client.HTTPConnection(DOOR[0], DOOR[1], timeout=2.0)
+        conn.request("GET", "/v1/models")
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        if r.status != 200:
+            raise RuntimeError(r.status)
+        ids = {m.get("id") for m in json.loads(data).get("data", [])}
+    except Exception:  # noqa: BLE001
+        ids = None
+    with _health_lock:
+        _health["at"] = now
+        _health["models"] = ids
+    return ids
 
 _lock = threading.Lock()
 _inflight: dict[str, int] = {e["name"]: 0 for e in ENGINES}
 _rr_lock = threading.Lock()
-_rr = 0          # alternancia RX480 <-> Arc para peticiones ligeras sin tools
+_rr = 0          # (heredado; ya no hay alternancia con la Arc)
 
 
 def _text_of(messages) -> str:
@@ -81,18 +106,21 @@ def choose(body: dict) -> tuple[str, str, str]:
     fits = [e for e in ENGINES if e["ctx"] >= need]
     if not fits:
         fits = [e for e in ENGINES if e["ctx"] >= pt + 512] or [ENGINES[0]]
-    # Tareas ligeras sin herramientas: reparto real entre RX480 y Arc Qwen3-4B
-    # (alterno; LFM para las mas triviales). Los prompts de agente (con tools) y
-    # los largos van a V100; si V100 ya tiene 1 peticion en vuelo, la siguiente
-    # se reparte a RX480/Arc segun contexto (soft=1).
+    # Motor caido (p.ej. ninfer V100 parado): el door deja de anunciar su modelo;
+    # no le mandamos peticiones si queda algun motor sano que admita el prompt.
+    healthy = _healthy_models()
+    if healthy is not None:
+        alive = [e for e in fits if e["model"] in healthy]
+        if alive:
+            fits = alive
+    # Tareas ligeras sin herramientas: LFM2.5-350M en RX480 para las mas
+    # triviales; si esta ocupado, Qwen3-4B en RX480. Los prompts de agente (con
+    # tools) y los largos van a V100; si V100 ya tiene 1 peticion en vuelo, la
+    # siguiente se reparte segun contexto (soft=1).
     if not has_tools and pt <= 2048 and mt <= 512:
-        if pt <= 64 and mt <= 32 and load["lfm"] < 2:
-            e = next((x for x in fits if x["name"] == "lfm"), None)
-            if e:
-                return e["model"], e["name"], f"short-task pt={pt} mt={mt}"
-        # Ligeras sin tools: Qwen3-1.7B en RX480 (rapida: ~2x la 4B); si esta ocupada,
-        # Qwen3-4B en RX480, luego Qwen3-1.7B en Arc (OVMS) y por ultimo Qwen3-4B en Arc.
-        for nm in ("rx480-17", "rx480", "arc-17", "arc"):
+        # Ligeras sin tools: LFM2.5-350M en RX480 (prefill ~3x la 4B, decode ~7x);
+        # si esta ocupado, Qwen3-4B en RX480.
+        for nm in ("rx480-lfm", "rx480"):
             e = next((x for x in fits if x["name"] == nm and load[x["name"]] < x["soft"]), None)
             if e:
                 return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
@@ -109,7 +137,7 @@ def choose(body: dict) -> tuple[str, str, str]:
                 return e["model"], e["name"], f"long-ctx pt={pt}"
         e = order[0]
         return e["model"], e["name"], f"long-ctx pt={pt} (queued)"
-    # General: V100 primero (soft=1), luego RX480, luego Arc (Qwen3-4B), luego LFM
+    # General: V100 primero (soft=1), luego RX480 (4B), luego LFM2.5 en RX480
     for e in fits:
         if load[e["name"]] < e["soft"]:
             return e["model"], e["name"], f"pt={pt} mt={mt} load={load[e['name']]}"

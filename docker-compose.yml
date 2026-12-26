@@ -223,6 +223,9 @@ services:
   # (llama.cpp Vulkan :8081): sirve subagentes de fondo y tareas auxiliares.
   # ==========================================
   ia-gpu-intel-openvino:
+    # iGPU liberada 2026-12-26 para uso exclusivo del enrutador/conductor.
+    # Ya no arranca con `docker compose up`; solo con `--profile arc`.
+    profiles: ["arc"]
     image: openvino/model_server:latest-gpu
     container_name: ia-gpu-intel-openvino
     restart: unless-stopped
