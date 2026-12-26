@@ -48,6 +48,12 @@ de pesos ~20,5 GiB + runtime 10,4 GiB.
 - `--no-thinking`: llamadas a herramientas directas, sin gastar tokens en razonamiento.
 - Hermes (perfiles `default` y `localai`): `context_window`/`context_length` de
   `qwen4-35b-a3b` y alias `auto` = 800000, para que el agente use la ventana real.
+- `compression.threshold_tokens: 100000` en ambos perfiles: con la ventana en 800k la
+  compaction por ratio dispararía a 320-400k tokens; el tope absoluto mantiene los turnos
+  de agente por debajo de 100k (antes ~105-131k con ventana 262k) y deja los 800k para
+  peticiones largas puntuales. La compaction sigue en el modelo principal (V100): probado
+  el resumen de 25k tokens en V100 14,7 s frente a ~404 s en la RX480 (27× más lento);
+  en la Arc sería aún peor, así que NO conviene moverla a las gráficas secundarias.
 - Auto router `:18092`: prompts con `tools` o >16k tokens SIEMPRE van a V100
   (calidad 35B, ventana 800k); las peticiones ligeras sin tools se reparten entre
   RX480 y Arc Qwen3-4B.
