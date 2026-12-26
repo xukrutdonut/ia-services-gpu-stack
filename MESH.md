@@ -154,3 +154,10 @@ para todo el host: chat/completions a los LLM y embeddings a la NPU.
   (NInfer-all 25.13, parado y deshabilitado); `mistral5-nano` ya no se sirve. Detalles y
   rollback en `ninfer-volta/README.md`. Bench: 4.711 tok/s prefill 5k, 231,7 tok/s decode
   código, 123,8 prosa.
+
+- **Ajuste auto router (26-dic-2026)**: las peticiones `model: auto` ligeras (sin `tools`,
+  pt<=2048, mt<=512) se reparten en alternancia entre **RX480** (`qwen3-4b-rx480`) y **Arc**
+  (`Qwen3-4B-64k-int4-ov`), y las triviales (pt<=64, mt<=32) a LFM2.5; los prompts con tools o
+  largos siguen en V100 `qwen4-35b-a3b`. V100 con `soft=1`: con una petición suya en vuelo la
+  siguiente se desvía a RX480/Arc según contexto. Verificado: 4 secuenciales → arc/rx480/arc/rx480;
+  4 en paralelo → 2+2 arc/rx480.

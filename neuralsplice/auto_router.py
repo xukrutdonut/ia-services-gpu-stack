@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 ENGINES = [
-    {"name": "v100", "model": "qwen4-35b-a3b", "cap": 4, "soft": 2, "ctx": 262144},
+    {"name": "v100", "model": "qwen4-35b-a3b", "cap": 4, "soft": 1, "ctx": 262144},
     {"name": "rx480", "model": "qwen3-4b-rx480", "cap": 4, "soft": 3, "ctx": 98304},
     {"name": "arc", "model": "Qwen3-4B-64k-int4-ov", "cap": 8, "soft": 4, "ctx": 65536},
     {"name": "lfm", "model": "LFM2.5-350M-int8-ov", "cap": 8, "soft": 2, "ctx": 16384},
@@ -34,6 +34,8 @@ AUTO_MODEL = "auto"
 
 _lock = threading.Lock()
 _inflight: dict[str, int] = {e["name"]: 0 for e in ENGINES}
+_rr_lock = threading.Lock()
+_rr = 0          # alternancia RX480 <-> Arc para peticiones ligeras sin tools
 
 
 def _text_of(messages) -> str:
@@ -77,11 +79,24 @@ def choose(body: dict) -> tuple[str, str, str]:
     fits = [e for e in ENGINES if e["ctx"] >= need]
     if not fits:
         fits = [e for e in ENGINES if e["ctx"] >= pt + 512] or [ENGINES[0]]
-    # Tareas muy cortas y sin herramientas: LFM (Arc) si está libre
-    if pt <= 64 and mt <= 32 and not has_tools and load["lfm"] < 2 and fits:
-        e = next((x for x in fits if x["name"] == "lfm"), None)
-        if e:
-            return e["model"], e["name"], f"short-task pt={pt} mt={mt}"
+    # Tareas ligeras sin herramientas: reparto real entre RX480 y Arc Qwen3-4B
+    # (alterno; LFM para las mas triviales). Los prompts de agente (con tools) y
+    # los largos van a V100; si V100 ya tiene 1 peticion en vuelo, la siguiente
+    # se reparte a RX480/Arc segun contexto (soft=1).
+    if not has_tools and pt <= 2048 and mt <= 512:
+        if pt <= 64 and mt <= 32 and load["lfm"] < 2:
+            e = next((x for x in fits if x["name"] == "lfm"), None)
+            if e:
+                return e["model"], e["name"], f"short-task pt={pt} mt={mt}"
+        light = [x for x in fits if x["name"] in ("rx480", "arc") and load[x["name"]] < x["soft"]]
+        if light:
+            global _rr
+            with _rr_lock:
+                _rr += 1
+                n = _rr
+            light.sort(key=lambda x: (0 if x["name"] == "rx480" else 1))
+            e = light[n % len(light)]
+            return e["model"], e["name"], f"light pt={pt} mt={mt} load={load[e['name']]}"
     # Prompt enorme: solo motores con contexto suficiente, en orden de prioridad
     if pt > 16000:
         order = sorted(fits, key=lambda e: ENGINES.index(e))
@@ -90,7 +105,7 @@ def choose(body: dict) -> tuple[str, str, str]:
                 return e["model"], e["name"], f"long-ctx pt={pt}"
         e = order[0]
         return e["model"], e["name"], f"long-ctx pt={pt} (queued)"
-    # General: V100 primero, luego RX480, luego Arc (Qwen3-4B), luego LFM
+    # General: V100 primero (soft=1), luego RX480, luego Arc (Qwen3-4B), luego LFM
     for e in fits:
         if load[e["name"]] < e["soft"]:
             return e["model"], e["name"], f"pt={pt} mt={mt} load={load[e['name']]}"
