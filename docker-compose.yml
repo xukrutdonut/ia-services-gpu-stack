@@ -27,6 +27,10 @@ services:
     depends_on:
       hermes-agent-init:
         condition: service_completed_successfully
+    # Credenciales del agente (proveedores custom con ${VAR} en config.yaml):
+    # el proceso del WebUI no carga ~/.hermes/.env por sí solo.
+    env_file:
+      - ${HOME}/.hermes/.env
     environment:
       HERMES_WEBUI_HOST: ${HERMES_WEBUI_HOST:-127.0.0.1}
       HERMES_WEBUI_PORT: ${HERMES_WEBUI_PORT:-8787}
@@ -402,7 +406,7 @@ services:
     command:
       - up
       - --endpoints
-      - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083
+      - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083,http://127.0.0.1:8006
       - --engines
       - /etc/neuralsplice/extra-engines.json
       - --modes
