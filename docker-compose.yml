@@ -55,6 +55,42 @@ services:
     restart: unless-stopped
 
   # ==========================================
+  # HERMES-WEBUI-2 (segundo usuario: instancia independiente)
+  # Mismo agente/imagen, home aislado (hermes-webui/home2), puerto y
+  # contraseña propios. El estado de la WebUI (sesiones, settings) vive
+  # dentro de ese home, por lo que no choca con la instancia principal.
+  # ==========================================
+  hermes-webui-2:
+    image: ${HERMES_WEBUI_IMAGE:-ghcr.io/nesquena/hermes-webui:0.52.666}
+    network_mode: host
+    depends_on:
+      hermes-agent-init:
+        condition: service_completed_successfully
+    env_file:
+      - ${HOME}/.hermes/.env
+    environment:
+      HERMES_WEBUI_HOST: ${HERMES_WEBUI_HOST:-127.0.0.1}
+      HERMES_WEBUI_PORT: ${HERMES_WEBUI_PORT2:-8788}
+      HERMES_WEBUI_STATE_DIR: /home/hermeswebui/.hermes/webui
+      HERMES_WEBUI_DEFAULT_WORKSPACE: /workspace
+      HERMES_WEBUI_PASSWORD: ${HERMES_WEBUI_PASSWORD2:-}
+      HERMES_SKIP_CHMOD: "1"
+      WANTED_UID: ${HERMES_UID:-1000}
+      WANTED_GID: ${HERMES_GID:-1000}
+    volumes:
+      - ./hermes-webui/home2:/home/hermeswebui/.hermes
+      - hermes-agent-src:/home/hermeswebui/.hermes/hermes-agent:ro
+      - ${HERMES_WORKSPACE:-${HOME}/workspace}:/workspace
+      - ${HERMES_WORKSPACE:-${HOME}/workspace}:${HERMES_WORKSPACE:-${HOME}/workspace}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --noproxy '*' -fsS http://$${HERMES_WEBUI_HOST}:$${HERMES_WEBUI_PORT}/health >/dev/null"]
+      interval: 30s
+      timeout: 8s
+      start_period: 300s
+      retries: 5
+    restart: unless-stopped
+
+  # ==========================================
   # SECCIÓN MCP (Model Context Protocol Servers)
   # Transportes SSE y streamable-http para clientes MCP independientes.
   # ==========================================
