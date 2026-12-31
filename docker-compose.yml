@@ -436,6 +436,7 @@ services:
       LLAMA_BUILD: /opt/llama.cpp/build-ls
       SPLICE_STATE_DIR: /var/lib/neuralsplice
       HF_HUB_OFFLINE: "1"
+      LS_WORKER_THREADS: "6"
     volumes:
       - ./neuralsplice/state:/var/lib/neuralsplice
       - ./neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
