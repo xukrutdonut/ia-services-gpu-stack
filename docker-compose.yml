@@ -426,6 +426,47 @@ services:
     container_name: neuralsplice
     restart: unless-stopped
     network_mode: host
+    depends_on:
+      rx480-auth-proxy:
+        condition: service_healthy
+    environment:
+      LS_LLAMA_SERVER_BIN: /opt/llama.cpp/build-ls/bin/llama-server
+      LLAMA_SRC: /opt/llama.cpp
+      LLAMA_BUILD: /opt/llama.cpp/build-ls
+      SPLICE_STATE_DIR: /var/lib/neuralsplice
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./neuralsplice/state:/var/lib/neuralsplice
+      - ./neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
+      - ./neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
+    command:
+      - up
+      - --endpoints
+      - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083,http://127.0.0.1:8006
+      - --engines
+      - /etc/neuralsplice/extra-engines.json
+      - --modes
+      - /etc/neuralsplice/ovms-modes.json
+      - --out
+      - /var/lib/neuralsplice/route
+      - --state
+      - /var/lib/neuralsplice/topology.json
+      - --lengths
+      - "512,2048"
+      - --port
+      - "18093"
+      - --bind
+      - 127.0.0.1
+    deploy:
+      placement:
+        constraints:
+        - node.hostname == khazad-dum
+
+  neuralsplice-splice:
+    image: neuralsplice:local
+    container_name: neuralsplice-splice
+    restart: unless-stopped
+    network_mode: host
     entrypoint: splice-door
     depends_on:
       rx480-auth-proxy:
@@ -438,7 +479,7 @@ services:
       HF_HUB_OFFLINE: "1"
       LS_WORKER_THREADS: "6"
     volumes:
-      - ./neuralsplice/state:/var/lib/neuralsplice
+      - ./neuralsplice/state-splice:/var/lib/neuralsplice
       - ./neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
       - ./neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
       - /home/arkantu/modelos-local/rx480/Qwen3-4B-Instruct-2507-Q4_K_M.gguf:/models/Qwen3-4B.gguf:ro
@@ -456,7 +497,7 @@ services:
       - --metacontroller
       - "on"
       - --port
-      - "18093"
+      - "18095"
       - --host
       - 127.0.0.1
     deploy:
