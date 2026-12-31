@@ -426,6 +426,7 @@ services:
     container_name: neuralsplice
     restart: unless-stopped
     network_mode: host
+    entrypoint: splice-door
     depends_on:
       rx480-auth-proxy:
         condition: service_healthy
@@ -439,23 +440,23 @@ services:
       - ./neuralsplice/state:/var/lib/neuralsplice
       - ./neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
       - ./neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
+      - /home/arkantu/modelos-local/rx480/Qwen3-4B-Instruct-2507-Q4_K_M.gguf:/models/Qwen3-4B.gguf:ro
+      - /home/arkantu/workspace/neuralsplice/layer-splice/tier2-ane/artifacts/h13:/etc/neuralsplice/tier2-pkg:ro
     command:
-      - up
-      - --endpoints
-      - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083,http://127.0.0.1:8006
-      - --engines
-      - /etc/neuralsplice/extra-engines.json
-      - --modes
-      - /etc/neuralsplice/ovms-modes.json
-      - --out
-      - /var/lib/neuralsplice/route
-      - --state
-      - /var/lib/neuralsplice/topology.json
-      - --lengths
-      - "512,2048"
+      - serve
+      - --model
+      - /models/Qwen3-4B.gguf
+      - --tier2-backend
+      - ov
+      - --tier2-pkg
+      - /etc/neuralsplice/tier2-pkg
+      - --tier2-shm
+      - /dev/shm/conductor.shm
+      - --metacontroller
+      - "on"
       - --port
       - "18093"
-      - --bind
+      - --host
       - 127.0.0.1
     deploy:
       placement:

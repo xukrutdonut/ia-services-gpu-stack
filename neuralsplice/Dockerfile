@@ -30,7 +30,8 @@ COPY . .
 # y fuentes relativos al checkout).
 RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
- && /opt/venv/bin/pip install --no-cache-dir -e ./composer -e ./layer-splice ./spec-fabric ./xkv-bridge
+ && /opt/venv/bin/pip install --no-cache-dir -e ./composer -e ./layer-splice ./spec-fabric ./xkv-bridge \
+ && /opt/venv/bin/pip install --no-cache-dir openvino
 
 ENV PATH="/opt/venv/bin:/opt/neuralsplice/layer-splice/native:/opt/neuralsplice/layer-splice/native/splice-core/zig-out/bin:${PATH}"
 
