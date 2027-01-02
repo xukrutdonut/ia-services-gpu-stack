@@ -3,23 +3,6 @@
 # /home/arkantu/produccion/ia/ia-services-stack (contexto de build y ficheros de state).
 # El stack se despliega desde este repo: push a main -> polling de Portainer redeploya.
 services:
-  rx480-auth-proxy:
-    container_name: rx480-auth-proxy
-    environment:
-    - RX480_API_KEY=${RX480_API_KEY:?define RX480_API_KEY en .env}
-    healthcheck:
-      interval: 5s
-      retries: 12
-      start_period: 3s
-      test:
-      - CMD-SHELL
-      - wget -qO- http://127.0.0.1:18082/v1/models >/dev/null 2>&1 || exit 1
-      timeout: 3s
-    image: nginx:alpine
-    network_mode: host
-    restart: unless-stopped
-    volumes:
-    - /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/nginx-rx480.conf.template:/etc/nginx/templates/default.conf.template:ro
   neuralsplice:
     build:
       context: /home/arkantu/workspace/neuralsplice
@@ -27,7 +10,7 @@ services:
     command:
     - up
     - --endpoints
-    - http://127.0.0.1:8090,http://127.0.0.1:18082,http://127.0.0.1:8083,http://127.0.0.1:8006
+    - http://127.0.0.1:8090,http://127.0.0.1:8006
     - --engines
     - /etc/neuralsplice/extra-engines.json
     - --modes
@@ -43,9 +26,6 @@ services:
     - --bind
     - 127.0.0.1
     container_name: neuralsplice
-    depends_on:
-      rx480-auth-proxy:
-        condition: service_healthy
     environment:
       HF_HUB_OFFLINE: '1'
       LLAMA_BUILD: /opt/llama.cpp/build-ls
@@ -85,41 +65,3 @@ services:
     restart: unless-stopped
     volumes:
     - /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/nginx-front.conf.template:/etc/nginx/templates/default.conf.template:ro
-  neuralsplice-splice:
-    command:
-    - serve
-    - --model
-    - /models/Qwen3-4B.gguf
-    - --tier2-backend
-    - ov
-    - --tier2-pkg
-    - /etc/neuralsplice/tier2-pkg
-    - --tier2-shm
-    - /dev/shm/conductor.shm
-    - --metacontroller
-    - 'on'
-    - --port
-    - '18095'
-    - --host
-    - 127.0.0.1
-    container_name: neuralsplice-splice
-    depends_on:
-      rx480-auth-proxy:
-        condition: service_healthy
-    entrypoint: splice-door
-    environment:
-      HF_HUB_OFFLINE: '1'
-      LLAMA_BUILD: /opt/llama.cpp/build-ls
-      LLAMA_SRC: /opt/llama.cpp
-      LS_LLAMA_SERVER_BIN: /opt/llama.cpp/build-ls/bin/llama-server
-      LS_WORKER_THREADS: '6'
-      SPLICE_STATE_DIR: /var/lib/neuralsplice
-    image: neuralsplice:local
-    network_mode: host
-    restart: unless-stopped
-    volumes:
-    - /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/state-splice:/var/lib/neuralsplice
-    - /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/extra-engines.json:/etc/neuralsplice/extra-engines.json:ro
-    - /home/arkantu/produccion/ia/ia-services-stack/neuralsplice/ovms-modes.json:/etc/neuralsplice/ovms-modes.json:ro
-    - /home/arkantu/modelos-local/rx480/Qwen3-4B-Instruct-2507-Q4_K_M.gguf:/models/Qwen3-4B.gguf:ro
-    - /home/arkantu/workspace/neuralsplice/layer-splice/tier2-ane/artifacts/h13:/etc/neuralsplice/tier2-pkg:ro
